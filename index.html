@@ -1830,7 +1830,7 @@ function AddChoiceModal({
   return /*#__PURE__*/React.createElement("div", {
     onClick: onClose,
     style: {
-      position: 'fixed',
+      position: 'absolute',
       inset: 0,
       background: 'rgba(0,0,0,0.45)',
       zIndex: 2000,
@@ -7581,10 +7581,23 @@ function ReferralModal({
     earned: false
   }]);
   const earnedCount = referrals.filter(r => r.earned).length;
-  const copyCode = () => {
-    navigator.clipboard?.writeText(`Try MileVault: milevault.app/?ref=${code}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const copyCode = async () => {
+    const text = `Try MileVault: milevault.app/?ref=${code}`;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+      else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (e) {
+      window.prompt('Copy this invite link:', text);
+    }
   };
   return /*#__PURE__*/React.createElement("div", {
     style: {
@@ -8907,13 +8920,13 @@ function TrackingScreen({
       fontWeight: 700,
       letterSpacing: 0.5
     }
-  }, status === 'starting' ? 'Getting GPS…' : status === 'paused' ? 'PAUSED' : 'TRACKING', accuracy && status === 'tracking' && /*#__PURE__*/React.createElement("span", {
+  }, status === 'starting' ? 'Getting GPS…' : status === 'paused' ? 'PAUSED' : 'TRACKING', accuracy != null && accuracy > 0 && status === 'tracking' ? /*#__PURE__*/React.createElement("span", {
     style: {
       fontWeight: 400,
       opacity: 0.75,
       marginLeft: 5
     }
-  }, "\xB1", accuracy, "m")))), /*#__PURE__*/React.createElement("div", {
+  }, "\xB1", accuracy, "m") : null))), /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       justifyContent: 'center',
@@ -9101,12 +9114,21 @@ function TripEndScreen({
     return h > 0 ? `${h}h ${m}m` : `${m}m ${sec}s`;
   };
   const handleSave = () => {
+    const miles = parseFloat((tripData.distance || 0).toFixed(2));
+    const locating = !tripData.startAddr || tripData.startAddr === 'Locating…' || !endAddr;
+    if (miles <= 0) {
+      const ok = window.confirm('This trip has 0.0 miles (GPS may have failed). Save it anyway?');
+      if (!ok) return;
+    } else if (locating) {
+      const ok = window.confirm('Start/end location is incomplete. Save anyway?');
+      if (!ok) return;
+    }
     onSave({
       id: Date.now(),
       date: new Date().toISOString().slice(0, 10),
-      from: tripData.startAddr || 'Start',
-      to: endAddr || 'End',
-      miles: parseFloat((tripData.distance || 0).toFixed(2)),
+      from: tripData.startAddr && tripData.startAddr !== 'Locating…' ? tripData.startAddr : 'Start (GPS incomplete)',
+      to: endAddr || 'End (GPS incomplete)',
+      miles,
       category,
       purpose: purpose.trim() || category + ' trip',
       entity,
@@ -10376,13 +10398,28 @@ function App() {
   const [bizVersion, setBizVersion] = useState(0); // increment to force re-render after entity changes
   const [showAddChoice, setShowAddChoice] = useState(false);
 
-  // FREE TIER LIMIT — 5 new trips per calendar month
+  // FREE TIER LIMIT — 5 new trips per calendar month (by trip.date, not import id)
   const FREE_LIMIT = 5;
   const monthKey = new Date().toISOString().slice(0, 7); // YYYY-MM
-  const tripsThisMonth = trips.filter(t => t.id > 1e10 && new Date(t.id).toISOString().slice(0, 7) === monthKey).length;
+  const tripMonthKey = t => {
+    if (t.date && /^\d{4}-\d{2}/.test(String(t.date))) return String(t.date).slice(0, 7);
+    try {
+      return new Date(t.id).toISOString().slice(0, 7);
+    } catch {
+      return '';
+    }
+  };
+  const tripsThisMonth = trips.filter(t => tripMonthKey(t) === monthKey).length;
   const isPaid = plan === 'pro' || plan === 'trial';
   const canAddTrip = isPaid || tripsThisMonth < FREE_LIMIT;
   const remainingFree = Math.max(0, FREE_LIMIT - tripsThisMonth);
+  const requireCanAdd = next => {
+    if (!canAddTrip) {
+      setShowPaywall(true);
+      return;
+    }
+    next();
+  };
   useEffect(() => {
     localStorage.setItem('mv_state', JSON.stringify({
       screen,
@@ -10566,10 +10603,13 @@ function App() {
   }, /*#__PURE__*/React.createElement(HomeScreen, {
     trips: trips,
     accent: accent,
-    onAddTrip: () => handleTab('add'),
+    onAddTrip: () => requireCanAdd(() => {
+      setPrevScreen('home');
+      setScreen('add');
+    }),
     onViewAll: () => setScreen('trips'),
     onTripPress: setSelectedTrip,
-    onStartTrip: () => setScreen('tracking'),
+    onStartTrip: () => requireCanAdd(() => setScreen('tracking')),
     onDeleteTrip: requestDelete
   })), screen === 'trips' && /*#__PURE__*/React.createElement("div", {
     style: {
