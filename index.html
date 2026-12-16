@@ -1323,7 +1323,46 @@ const getCurrentAddress = () => new Promise((resolve, reject) => {
     timeout: 10000
   });
 });
-const SAMPLE_TRIPS = [];
+// Preview / demo mode — skip login gate and seed sample trips
+const PREVIEW_NO_LOGIN = true;
+const DEMO_USER = {
+  name: 'Demo Guest',
+  email: 'demo@milevault.app',
+  phone: '(555) 000-0000',
+  referralCode: 'PREVIEW',
+  joinedAt: Date.now()
+};
+const SAMPLE_TRIPS = [{
+  id: Date.now() - 86400000 * 2,
+  date: new Date(Date.now() - 86400000 * 2).toISOString().slice(0, 10),
+  from: '1200 4th Ave N, Birmingham',
+  to: 'UAB Hospital, Birmingham',
+  miles: 8.4,
+  category: 'Business',
+  purpose: 'Delivery drop-off for TEJ Pharmacy inventory restock',
+  entity: 'TEJ',
+  notes: 'Sample trip for preview'
+}, {
+  id: Date.now() - 86400000,
+  date: new Date(Date.now() - 86400000).toISOString().slice(0, 10),
+  from: 'Home Office, Hoover',
+  to: 'DIA Warehouse, Bessemer',
+  miles: 22.1,
+  category: 'Business',
+  purpose: 'Weekly warehouse ops check-in with DIA Logistics',
+  entity: 'DIA',
+  notes: ''
+}, {
+  id: Date.now() - 3600000 * 5,
+  date: new Date().toISOString().slice(0, 10),
+  from: 'Brookwood Medical Center',
+  to: 'Crestline Village Pharmacy',
+  miles: 6.2,
+  category: 'Medical',
+  purpose: 'Patient pickup coordination visit',
+  entity: '',
+  notes: 'Preview sample'
+}];
 
 // Distance between two GPS coords in miles (Haversine)
 const haversine = (lat1, lon1, lat2, lon2) => {
@@ -7785,13 +7824,13 @@ function ArchiveModal({
 
 // ─── REGISTRATION / LOGIN SCREEN ───────────────────────────────
 // ─── BACKEND CONFIG ─────────────────────────────────────────────
-// Fill in after creating your Supabase project at supabase.com
-const SUPABASE_URL = 'https://kbyssqmtmumcagfjrcuk.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtieXNzcW10bXVtY2FnZmpyY3VrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgwNjQyNjYsImV4cCI6MjA5MzY0MDI2Nn0.4pRte82K-U2sqtkBVkFHX3OGX0l26OF1NEo7dgTHOLg';
+// Keys intentionally blank in preview build — wire via server/env for real deploys
+const SUPABASE_URL = '';
+const SUPABASE_ANON_KEY = '';
 const SUPABASE_SERVICE_KEY = '';
-const ADMIN_PASSWORD = 'mvadmin2026';
+const ADMIN_PASSWORD = '';
 async function dbInsertUser(data) {
-  if (SUPABASE_URL === 'YOUR_SUPABASE_URL') return null;
+  if (!SUPABASE_URL || SUPABASE_URL === 'YOUR_SUPABASE_URL') return null;
   const res = await fetch(`${SUPABASE_URL}/rest/v1/mv_users`, {
     method: 'POST',
     headers: {
@@ -7805,6 +7844,7 @@ async function dbInsertUser(data) {
   return res;
 }
 async function dbGetAllUsers() {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) throw new Error('Backend not configured in preview build');
   const res = await fetch(`${SUPABASE_URL}/rest/v1/mv_users?select=*&order=created_at.desc`, {
     headers: {
       'apikey': SUPABASE_SERVICE_KEY,
@@ -7849,6 +7889,7 @@ async function notifyAdmin(name, email, phone) {
 }
 const BETA_CODE = 'VAULT2026';
 const loadUser = () => {
+  if (PREVIEW_NO_LOGIN) return DEMO_USER;
   try {
     const u = JSON.parse(localStorage.getItem('mv_user') || 'null');
     // Invalidate old accounts missing required fields
@@ -10122,9 +10163,11 @@ function App() {
   const [screen, setScreen] = useState(saved.screen || 'home');
   const [trips, setTrips] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem('mv_trips') || '[]');
+      const stored = JSON.parse(localStorage.getItem('mv_trips') || '[]');
+      if (PREVIEW_NO_LOGIN && (!stored || stored.length === 0)) return SAMPLE_TRIPS;
+      return stored;
     } catch {
-      return [];
+      return PREVIEW_NO_LOGIN ? SAMPLE_TRIPS : [];
     }
   });
   const [tripEndData, setTripEndData] = useState(null);
@@ -10483,7 +10526,7 @@ function App() {
     onTab: handleTab,
     accent: accent
   }));
-  if (!user) {
+  if (!user && !PREVIEW_NO_LOGIN) {
     return /*#__PURE__*/React.createElement(RegistrationScreen, {
       accent: accent,
       onComplete: () => setUser(loadUser())
