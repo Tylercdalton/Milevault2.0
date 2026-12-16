@@ -6203,6 +6203,150 @@ function SettingsScreen({
   }, 7 - versionTaps, " more\u2026")));
 }
 
+// ─── IMPORT PARSERS (Stride, spreadsheet, Claude paste, MileVault) ─
+const IMPORT_VALID_CATS = ['Business', 'Medical', 'Charity', 'Moving', 'Personal'];
+const parseCSVLine = line => {
+  const out = [];
+  let cur = '',
+    inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQ && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else inQ = !inQ;
+    } else if ((ch === ',' || ch === '\t') && !inQ) {
+      out.push(cur.trim());
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+};
+const parseMilesCell = v => {
+  if (v == null || v === '') return 0;
+  const s = String(v).trim().toLowerCase();
+  const n = parseFloat(s.replace(/[^0-9.\-]/g, ''));
+  if (!isFinite(n)) return 0;
+  if (/\bkm\b/.test(s) || s.includes('kilometer')) return +(n * 0.621371).toFixed(2);
+  return +n.toFixed(2);
+};
+const parseImportDate = v => {
+  if (!v) return new Date().toISOString().slice(0, 10);
+  const s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const mdy = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+  if (mdy) {
+    let y = parseInt(mdy[3], 10);
+    if (y < 100) y += 2000;
+    const mo = String(parseInt(mdy[1], 10)).padStart(2, '0');
+    const d = String(parseInt(mdy[2], 10)).padStart(2, '0');
+    return `${y}-${mo}-${d}`;
+  }
+  const t = Date.parse(s);
+  if (!isNaN(t)) return new Date(t).toISOString().slice(0, 10);
+  return new Date().toISOString().slice(0, 10);
+};
+const mapImportCategory = raw => {
+  if (!raw) return 'Business';
+  const s = String(raw).trim().toLowerCase();
+  const hit = IMPORT_VALID_CATS.find(c => c.toLowerCase() === s);
+  if (hit) return hit;
+  if (/personal|commute|home/.test(s)) return 'Personal';
+  if (/medical|health|doctor|dental/.test(s)) return 'Medical';
+  if (/charity|volunteer|non-?profit|church/.test(s)) return 'Charity';
+  if (/moving|relocation|u-?haul/.test(s)) return 'Moving';
+  if (/business|work|job|delivery|rideshare|uber|lyft|doordash|instacart|gig|client|pharmacy|logistics/.test(s)) return 'Business';
+  return 'Business';
+};
+const detectImportSource = (headers, text) => {
+  const h = headers.join(' | ');
+  const t = (text || '').toLowerCase();
+  if (/record type|job category/.test(h) || /stride/.test(t) && /distance|mileage/.test(h)) return 'stride';
+  if (/milevault|entity|irs rate/.test(h)) return 'milevault';
+  if (/mile ?iq|start odometer|end odometer/.test(h)) return 'mileiq';
+  if (/everlance|income source/.test(h)) return 'everlance';
+  if (/from|to|dest|origin/.test(h) && /mile|dist/.test(h)) return 'spreadsheet';
+  return 'generic';
+};
+const parseTripImportText = (raw, preferredSource = 'auto') => {
+  let text = String(raw || '').trim();
+  if (!text) throw new Error('Nothing to import — upload a CSV or paste trip data.');
+  if (text.startsWith('data:') || text.startsWith('[binary')) {
+    throw new Error('Images/PDFs are not parsed yet. Export a CSV from Stride (Taxes → Get My Report → Mileage) or paste spreadsheet / Claude CSV text.');
+  }
+  text = text.replace(/^```(?:csv|tsv|text)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const roughLines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^total\b/i.test(l));
+  if (roughLines.length < 2) throw new Error('Need a header row and at least one trip row.');
+  const headers = parseCSVLine(roughLines[0]).map(h => h.replace(/^\uFEFF/, '').replace(/["']/g, '').trim().toLowerCase());
+  const source = preferredSource !== 'auto' ? preferredSource : detectImportSource(headers, text);
+  const idx = keys => {
+    for (const k of keys) {
+      const i = headers.findIndex(h => h === k || h.includes(k));
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
+  const dateI = idx(['date', 'day', 'when']);
+  const fromI = idx(['from', 'start location', 'start address', 'origin', 'pickup']);
+  const toI = idx(['to', 'end location', 'end address', 'destination', 'dest', 'dropoff', 'drop']);
+  let milesI = idx(['distance', 'miles driven', 'miles', 'mileage', 'dist']);
+  if (milesI < 0) milesI = idx(['km']);
+  const startOdoI = idx(['start odometer', 'start odo']);
+  const endOdoI = idx(['end odometer', 'end odo']);
+  const catI = idx(['category', 'job category', 'job', 'classification']);
+  const purI = idx(['purpose', 'reason', 'description', 'business purpose']);
+  const notesI = idx(['notes', 'note', 'comment', 'memo']);
+  const entityI = idx(['entity', 'business', 'client', 'income source', 'vehicle']);
+  const recordI = idx(['record type', 'tracking type']);
+  const trips = [];
+  for (let i = 1; i < roughLines.length; i++) {
+    const cols = parseCSVLine(roughLines[i]);
+    if (cols.every(c => !c)) continue;
+    let miles = milesI >= 0 ? parseMilesCell(cols[milesI]) : 0;
+    if (!miles && startOdoI >= 0 && endOdoI >= 0) {
+      const a = parseMilesCell(cols[startOdoI]),
+        b = parseMilesCell(cols[endOdoI]);
+      if (b > a) miles = +(b - a).toFixed(2);
+    }
+    const rawCat = catI >= 0 ? cols[catI] || '' : '';
+    const category = mapImportCategory(rawCat);
+    const jobOrCat = rawCat || '';
+    const notes = notesI >= 0 ? cols[notesI] || '' : '';
+    const purposeCol = purI >= 0 ? cols[purI] || '' : '';
+    const record = recordI >= 0 ? cols[recordI] || '' : '';
+    let from = fromI >= 0 ? cols[fromI] || '' : '';
+    let to = toI >= 0 ? cols[toI] || '' : '';
+    if (!from && !to && (source === 'stride' || miles > 0 && fromI < 0 && toI < 0)) {
+      from = jobOrCat ? `${jobOrCat} trip` : 'Imported trip';
+      to = record ? `Stride (${record})` : source === 'stride' ? 'Stride export' : 'Imported';
+    }
+    const purpose = purposeCol || (jobOrCat ? `${jobOrCat}${record ? ' · ' + record : ''}` : '') || notes || 'Imported trip';
+    if (!from && !to && miles <= 0) continue;
+    trips.push({
+      id: Date.now() + i,
+      date: parseImportDate(dateI >= 0 ? cols[dateI] : ''),
+      from: from || 'Start',
+      to: to || 'End',
+      miles,
+      category,
+      purpose: String(purpose).slice(0, 240),
+      entity: entityI >= 0 ? cols[entityI] || '' : '',
+      notes: notes && notes !== purpose ? notes : '',
+      importedFrom: source
+    });
+  }
+  if (trips.length === 0) {
+    throw new Error(source === 'stride' ? 'No mileage rows found. Use Stride’s Mileage CSV (not Expenses or Earnings).' : 'No valid trips found. Need Date + Miles (and ideally From/To or Job Category).');
+  }
+  return {
+    trips,
+    source,
+    headers
+  };
+};
+
 // ─── IMPORT SCREEN ──────────────────────────────────────────────
 function ImportScreen({
   accent,
@@ -6220,41 +6364,56 @@ function ImportScreen({
   const [editBuf, setEditBuf] = useState(null);
   const [parseError, setParseError] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [detectedSource, setDetectedSource] = useState('');
+  const [sourceHint, setSourceHint] = useState('stride');
   const fileRef = useRef();
   const SOURCE_TYPES = [{
-    id: 'pdf',
-    label: 'PDF',
-    icon: 'report',
-    color: '#FF3B30'
+    id: 'stride',
+    label: 'Stride',
+    icon: 'car',
+    color: '#FF9500',
+    tip: 'Taxes → Get My Report → Mileage CSV'
   }, {
-    id: 'image',
-    label: 'Screenshot / Photo',
-    icon: 'map',
-    color: '#007AFF'
-  }, {
-    id: 'excel',
-    label: 'Excel / CSV',
+    id: 'spreadsheet',
+    label: 'Spreadsheet',
     icon: 'dollar',
-    color: '#34C759'
+    color: '#34C759',
+    tip: 'Excel / Google Sheets / CSV'
   }, {
-    id: 'notes',
-    label: 'Notes / Text',
+    id: 'claude',
+    label: 'Claude / ChatGPT',
     icon: 'edit',
-    color: '#FF9500'
+    color: '#5856D6',
+    tip: 'Paste CSV table from Claude'
+  }, {
+    id: 'milevault',
+    label: 'MileVault',
+    icon: 'download',
+    color: '#007AFF',
+    tip: 'Re-import MileVault CSV export'
+  }, {
+    id: 'other',
+    label: 'MileIQ / other',
+    icon: 'list',
+    color: '#8E8E93',
+    tip: 'Other mileage apps via CSV'
   }];
   const readFile = file => {
+    const name = (file.name || '').toLowerCase();
+    if (/\.(png|jpe?g|heic|webp|pdf)$/i.test(name) || file.type && (file.type.startsWith('image/') || file.type === 'application/pdf')) {
+      setParseError('Use a CSV/spreadsheet export. From Stride: Taxes → Get My Report → open the Mileage CSV email attachment.');
+      return;
+    }
     setFileInfo({
       name: file.name,
       size: (file.size / 1024).toFixed(1) + 'KB',
       type: file.type
     });
+    setParseError('');
+    if (/stride/i.test(file.name)) setSourceHint('stride');
     const reader = new FileReader();
-    reader.onload = e => setRawText(e.target.result || '[binary file — AI will interpret]');
-    if (file.type.startsWith('image/')) {
-      reader.readAsDataURL(file);
-    } else {
-      reader.readAsText(file);
-    }
+    reader.onload = e => setRawText(e.target.result || '');
+    reader.readAsText(file);
   };
   const handleDrop = e => {
     e.preventDefault();
@@ -6265,61 +6424,32 @@ function ImportScreen({
   const parseWithAI = () => {
     setPhase('parsing');
     setParseError('');
-    try {
-      const text = rawText.trim();
-      if (!text) throw new Error('No data to parse');
-      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-      if (lines.length < 2) throw new Error('Need at least a header row and one data row');
-      const delim = lines[0].includes('\t') ? '\t' : ',';
-      const headers = lines[0].split(delim).map(h => h.replace(/["']/g, '').trim().toLowerCase());
-      const idx = keys => {
-        let found = -1;
-        keys.some(k => {
-          const i = headers.findIndex(h => h.includes(k));
-          if (i >= 0) {
-            found = i;
-            return true;
-          }
-          return false;
-        });
-        return found;
-      };
-      const dateI = idx(['date', 'day']),
-        fromI = idx(['from', 'start', 'origin', 'pickup']),
-        toI = idx(['to', 'end', 'dest', 'drop']),
-        milesI = idx(['mile', 'dist', 'km', 'odometer']),
-        catI = idx(['cat', 'type']),
-        purI = idx(['purp', 'reason', 'note', 'desc']);
-      const VALID_CATS = ['Business', 'Medical', 'Charity', 'Moving', 'Personal'];
-      const clean = lines.slice(1).map((line, i) => {
-        const cols = line.split(delim).map(c => c.replace(/^"|"$/g, '').trim());
-        const rawCat = catI >= 0 ? cols[catI] || '' : '';
-        const cat = VALID_CATS.find(c => c.toLowerCase() === rawCat.toLowerCase()) || 'Business';
-        return {
-          id: Date.now() + i,
-          date: dateI >= 0 ? cols[dateI] : new Date().toISOString().slice(0, 10),
-          from: fromI >= 0 ? cols[fromI] : '',
-          to: toI >= 0 ? cols[toI] : '',
-          miles: milesI >= 0 ? parseFloat(cols[milesI]) || 0 : 0,
-          category: cat,
-          purpose: purI >= 0 ? cols[purI] : '',
-          entity: ''
-        };
-      }).filter(t => t.from || t.to || t.miles > 0);
-      if (clean.length === 0) throw new Error('No valid trips found. Make sure your CSV has columns like: Date, From, To, Miles, Category');
-      setParsed(clean);
-      setCurrent(0);
-      setApproved([]);
-      setPhase('review');
-    } catch (err) {
-      setParseError(err.message);
-      setPhase('upload');
-    }
+    // brief tick so the analyzing state paints
+    setTimeout(() => {
+      try {
+        const preferred = sourceHint === 'claude' || sourceHint === 'other' || sourceHint === 'spreadsheet' ? 'auto' : sourceHint;
+        const {
+          trips,
+          source
+        } = parseTripImportText(rawText, preferred === 'auto' ? 'auto' : preferred);
+        setDetectedSource(source);
+        setParsed(trips);
+        setCurrent(0);
+        setApproved([]);
+        setSkipped(0);
+        setPhase('review');
+      } catch (err) {
+        setParseError(err.message);
+        setPhase('upload');
+      }
+    }, 180);
   };
   const trip = parsed[current];
   const ded = trip ? trip.miles * (IRS_RATES[trip.category] || 0) : 0;
   const approve = () => {
-    setApproved(a => [...a, editMode ? editBuf : trip]);
+    const t = editMode ? editBuf : trip;
+    onSave(t); // persist immediately so leaving via tab bar still keeps imports
+    setApproved(a => [...a, t]);
     setEditMode(false);
     if (current + 1 >= parsed.length) {
       setPhase('done');
@@ -6336,6 +6466,16 @@ function ImportScreen({
       setCurrent(c => c + 1);
     }
   };
+  const approveAll = () => {
+    const rest = [];
+    for (let i = current; i < parsed.length; i++) {
+      rest.push(i === current && editMode && editBuf ? editBuf : parsed[i]);
+    }
+    rest.forEach(t => onSave(t));
+    setApproved(a => [...a, ...rest]);
+    setEditMode(false);
+    setPhase('done');
+  };
   const startEdit = () => {
     setEditBuf({
       ...trip
@@ -6347,9 +6487,9 @@ function ImportScreen({
     [k]: v
   }));
   const finish = () => {
-    approved.forEach(t => onSave(t));
     onClose();
   };
+
   return /*#__PURE__*/React.createElement("div", {
     style: {
       background: '#F2F2F7',
@@ -6363,19 +6503,65 @@ function ImportScreen({
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
-      fontSize: 20,
-      fontWeight: 800,
-      color: '#1a1a1a',
-      marginBottom: 4
-    }
-  }, "Import Trips"), /*#__PURE__*/React.createElement("div", {
-    style: {
       fontSize: 13,
       color: '#8E8E93',
-      marginBottom: 20,
+      marginBottom: 14,
       lineHeight: 1.5
     }
-  }, "Upload any file \u2014 AI extracts trips automatically. Then review each one before adding to your vault."), /*#__PURE__*/React.createElement("div", {
+  }, "Bring trips in from Stride, spreadsheets, Claude, or another mileage CSV. Review each row before it hits your vault."), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 11,
+      fontWeight: 700,
+      color: '#8E8E93',
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+      marginBottom: 8
+    }
+  }, "Where is this from?"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: 'flex',
+      gap: 8,
+      marginBottom: 12,
+      flexWrap: 'wrap'
+    }
+  }, SOURCE_TYPES.map(s => /*#__PURE__*/React.createElement("button", {
+    key: s.id,
+    type: "button",
+    onClick: e => {
+      e.stopPropagation();
+      setSourceHint(s.id);
+      setParseError('');
+    },
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 6,
+      padding: '8px 12px',
+      borderRadius: 20,
+      border: sourceHint === s.id ? `1.5px solid ${s.color}` : '1.5px solid transparent',
+      background: sourceHint === s.id ? `${s.color}18` : 'white',
+      boxShadow: '0 1px 3px rgba(0,0,0,0.07)',
+      fontSize: 12,
+      fontWeight: 700,
+      color: sourceHint === s.id ? s.color : '#3a3a3c',
+      cursor: 'pointer',
+      outline: 'none'
+    }
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: s.icon,
+    size: 13,
+    color: s.color
+  }), s.label))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      background: sourceHint === 'stride' ? '#FFF5E6' : '#EBF4FF',
+      borderRadius: 12,
+      padding: '12px 14px',
+      fontSize: 12,
+      color: '#3a3a3c',
+      lineHeight: 1.55,
+      marginBottom: 14
+    }
+  }, sourceHint === 'stride' ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("b", null, "From Stride:"), " Taxes tab \u2192 Get My Report \u2192 choose year \u2192 email yourself the files. Open the ", /*#__PURE__*/React.createElement("b", null, "Mileage"), " CSV (not Expenses or Earnings) and upload it here. Stride often has no street addresses \u2014 we keep miles, date, and job category.") : sourceHint === 'claude' ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("b", null, "From Claude / ChatGPT:"), " Ask it for a CSV with headers like Date, From, To, Miles, Category, Purpose. Copy the table and paste below (markdown fences are OK).") : sourceHint === 'milevault' ? "Upload a CSV you exported from MileVault Reports." : sourceHint === 'spreadsheet' ? "CSV or tab-separated sheet with Date + Miles. From/To and Category help but are optional." : "Export a CSV from MileIQ / Everlance / similar, then upload. Columns can vary — we map what we can."), /*#__PURE__*/React.createElement("div", {
     onDragOver: e => {
       e.preventDefault();
       setDragging(true);
@@ -6400,7 +6586,7 @@ function ImportScreen({
     style: {
       display: 'none'
     },
-    accept: ".pdf,.csv,.xlsx,.xls,.txt,.png,.jpg,.jpeg,.heic,.webp",
+    accept: ".csv,.txt,.tsv,text/csv,text/plain",
     onChange: e => {
       if (e.target.files[0]) readFile(e.target.files[0]);
     }
@@ -6437,38 +6623,13 @@ function ImportScreen({
       fontWeight: 700,
       color: '#1a1a1a'
     }
-  }, "Drop file here or tap to browse"), /*#__PURE__*/React.createElement("div", {
+  }, "Drop CSV here or tap to browse"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 12,
       color: '#8E8E93',
       marginTop: 6
     }
-  }, "PDF \xB7 Excel \xB7 CSV \xB7 Screenshot \xB7 Notes"))), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: 'flex',
-      gap: 8,
-      marginBottom: 14,
-      flexWrap: 'wrap'
-    }
-  }, SOURCE_TYPES.map(s => /*#__PURE__*/React.createElement("div", {
-    key: s.id,
-    style: {
-      display: 'flex',
-      alignItems: 'center',
-      gap: 6,
-      padding: '6px 12px',
-      borderRadius: 20,
-      background: 'white',
-      boxShadow: '0 1px 3px rgba(0,0,0,0.07)',
-      fontSize: 12,
-      fontWeight: 600,
-      color: '#3a3a3c'
-    }
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: s.icon,
-    size: 13,
-    color: s.color
-  }), s.label))), /*#__PURE__*/React.createElement("div", {
+  }, "CSV \xB7 TSV \xB7 Excel-exported text"))), /*#__PURE__*/React.createElement("div", {
     style: {
       background: 'white',
       borderRadius: 14,
@@ -6485,10 +6646,10 @@ function ImportScreen({
       textTransform: 'uppercase',
       letterSpacing: 0.5
     }
-  }, "Or paste text / notes"), /*#__PURE__*/React.createElement("textarea", {
+  }, "Or paste from Claude / Sheets"), /*#__PURE__*/React.createElement("textarea", {
     value: rawText,
     onChange: e => setRawText(e.target.value),
-    placeholder: "Paste trip notes, spreadsheet data, emails, or any text with mileage info...",
+    placeholder: "Paste CSV here\u2026\nDate,Distance,Job Category,Record Type,Notes\n01/15/2026,12.3 mi,Delivery,Automatic,Pharmacy run",
     style: {
       width: '100%',
       padding: '10px 14px 14px',
@@ -6499,8 +6660,9 @@ function ImportScreen({
       color: '#1a1a1a',
       background: 'none',
       resize: 'none',
-      minHeight: 90,
-      lineHeight: 1.5
+      minHeight: 110,
+      lineHeight: 1.5,
+      boxSizing: 'border-box'
     }
   })), parseError && /*#__PURE__*/React.createElement("div", {
     style: {
@@ -6509,25 +6671,26 @@ function ImportScreen({
       padding: '10px 14px',
       fontSize: 12,
       color: '#FF3B30',
-      marginBottom: 14
+      marginBottom: 14,
+      lineHeight: 1.45
     }
   }, parseError), /*#__PURE__*/React.createElement("button", {
     onClick: parseWithAI,
-    disabled: !rawText && !fileInfo,
+    disabled: !rawText.trim(),
     style: {
       width: '100%',
       padding: '16px',
       borderRadius: 14,
       border: 'none',
-      background: !rawText && !fileInfo ? '#C7C7CC' : accent,
+      background: !rawText.trim() ? '#C7C7CC' : accent,
       color: 'white',
       fontSize: 16,
       fontWeight: 700,
-      cursor: !rawText && !fileInfo ? 'not-allowed' : 'pointer',
+      cursor: !rawText.trim() ? 'not-allowed' : 'pointer',
       outline: 'none',
-      boxShadow: !rawText && !fileInfo ? 'none' : `0 4px 16px ${accent}44`
+      boxShadow: !rawText.trim() ? 'none' : `0 4px 16px ${accent}44`
     }
-  }, "Parse & Import Trips \u2192")), phase === 'parsing' && /*#__PURE__*/React.createElement("div", {
+  }, sourceHint === 'stride' ? 'Import Stride mileage \u2192' : 'Parse & review trips \u2192')), phase === 'parsing' && /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       flexDirection: 'column',
@@ -6561,14 +6724,14 @@ function ImportScreen({
       color: '#1a1a1a',
       marginBottom: 8
     }
-  }, "Analyzing with AI\u2026"), /*#__PURE__*/React.createElement("div", {
+  }, "Reading your export\u2026"), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 13,
       color: '#8E8E93',
       lineHeight: 1.6,
-      maxWidth: 260
+      maxWidth: 280
     }
-  }, "Extracting trip details, dates, distances, and categories from your data"), fileInfo && /*#__PURE__*/React.createElement("div", {
+  }, "Mapping dates, miles, and categories", sourceHint === 'stride' ? ' from Stride' : '', "\u2026"), fileInfo && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 20,
       background: 'white',
@@ -6579,7 +6742,8 @@ function ImportScreen({
       fontWeight: 600,
       boxShadow: '0 1px 4px rgba(0,0,0,0.06)'
     }
-  }, "\uD83D\uDCC4 ", fileInfo.name)), phase === 'review' && trip && /*#__PURE__*/React.createElement("div", {
+  }, "\uD83D\uDCC4 ", fileInfo.name)),
+ phase === 'review' && trip && /*#__PURE__*/React.createElement("div", {
     style: {
       padding: '16px'
     },
@@ -6596,7 +6760,7 @@ function ImportScreen({
       fontSize: 13,
       color: '#8E8E93'
     }
-  }, "Review Trips"), /*#__PURE__*/React.createElement("div", {
+  }, "Review Trips", detectedSource ? ` · ${detectedSource.charAt(0).toUpperCase()}${detectedSource.slice(1)}` : ''), /*#__PURE__*/React.createElement("div", {
     style: {
       fontSize: 18,
       fontWeight: 800,
@@ -6892,7 +7056,22 @@ function ImportScreen({
       outline: 'none',
       boxShadow: '0 4px 14px rgba(52,199,89,0.4)'
     }
-  }, "\u2713 Add to Vault")), parsed.length > current + 1 && /*#__PURE__*/React.createElement("div", {
+  }, "\u2713 Add to Vault")), /*#__PURE__*/React.createElement("button", {
+    onClick: approveAll,
+    style: {
+      width: '100%',
+      marginTop: 10,
+      padding: '12px',
+      borderRadius: 12,
+      border: `1.5px solid ${accent}`,
+      background: 'white',
+      color: accent,
+      fontSize: 14,
+      fontWeight: 700,
+      cursor: 'pointer',
+      outline: 'none'
+    }
+  }, "Approve all remaining (", parsed.length - current, ")"), parsed.length > current + 1 && /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 14
     }
@@ -7040,7 +7219,6 @@ function ImportScreen({
   }, "View in My Trips \u2192")));
 }
 
-// ─── MODALS: Delete / Paywall / Referral / Archive ─────────────
 function DeleteConfirmModal({
   trip,
   accent,
