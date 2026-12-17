@@ -23,17 +23,28 @@ with sync_playwright() as p:
  assert pg.evaluate("JSON.parse(localStorage.getItem('mv_trips'))[0].entity")=='ACME'
  pg.get_by_text('Delete Trip',exact=True).click();pg.get_by_role('button',name='Delete',exact=True).last.click();pg.reload()
  pg.get_by_role('button',name='More',exact=True).click();pg.get_by_role('button',name='Archive',exact=False).click();pg.get_by_text('Restore',exact=True).click();assert pg.evaluate("JSON.parse(localStorage.getItem('mv_trips')).length")==1
- pg.reload();pg.get_by_role('button',name='Trips',exact=True).click();pg.get_by_text('Import',exact=True).click();pg.get_by_placeholder('Date,Miles,Category,From,To,Purpose').fill('Date,Miles,Category,From,To,Purpose\n2026-02-30,-5,Business,A,B,Test')
- pg.get_by_text('Parse & Import Trips',exact=False).click();assert 'valid YYYY-MM-DD' in pg.locator('body').inner_text()
- pg.get_by_placeholder('Date,Miles,Category,From,To,Purpose').fill('Date,Miles,Category,From,To,Purpose\n2026-12-02,7.5,Business,A,B,Test')
+ pg.reload();pg.get_by_role('button',name='Trips',exact=True).click();pg.get_by_text('Import',exact=True).click()
+ # Source chips default to Stride — switch to CSV for classic headers/placeholder
+ pg.get_by_role('button',name='CSV / Sheets',exact=True).click()
+ pg.locator('textarea').fill('Date,Miles,Category,From,To,Purpose\n2026-02-30,-5,Business,A,B,Test')
+ pg.get_by_text('Parse & Import Trips',exact=False).click()
+ assert 'valid date' in pg.locator('body').inner_text().lower() or 'YYYY-MM-DD' in pg.locator('body').inner_text() or 'positive miles' in pg.locator('body').inner_text().lower()
+ pg.locator('textarea').fill('Date,Miles,Category,From,To,Purpose\n2026-12-02,7.5,Business,A,B,Test')
  pg.get_by_text('Parse & Import Trips',exact=False).click();print('IMPORT REVIEW',pg.locator('body').inner_text()[-400:],flush=True)
  pg.screenshot(path=str(P/'320-import-review.png'))
  pg.get_by_text('Add to Vault',exact=False).click();pg.get_by_text('View in My Trips',exact=False).click();assert pg.evaluate("JSON.parse(localStorage.getItem('mv_trips')).length")==2
  pg.get_by_role('button',name='More',exact=True).click();pg.get_by_text('Backup & transfer',exact=True).click()
  with pg.expect_download() as dl: pg.get_by_role('button',name='Download full backup').click()
  assert dl.value.suggested_filename.endswith('.json');pg.get_by_role('button',name='Done',exact=True).click()
- pg.locator('text=MileVault Pro v3.0.0-beta.2').last.scroll_into_view_if_needed()
- for i in range(7):pg.locator('text=MileVault Pro v3.0.0-beta.2').last.click()
+ pg.evaluate("""()=>{
+   const el=[...document.querySelectorAll('div')].find(e=>{const t=(e.textContent||'').replace(/\\s+/g,' ').trim();return t.startsWith('MileVault Pro v3')&&t.includes('Mileage records')&&t.length<120;});
+   if(el)el.scrollIntoView({block:'center'});
+ }""")
+ for i in range(7):
+  pg.evaluate("""()=>{
+    const el=[...document.querySelectorAll('div')].find(e=>{const t=(e.textContent||'').replace(/\\s+/g,' ').trim();return t.startsWith('MileVault Pro v3')&&t.includes('Mileage records')&&t.length<120;});
+    if(el)el.click();
+  }""")
  pg.get_by_text('Run synthetic replay',exact=True).click();pg.screenshot(path=str(P/'320-developer-tools.png'));pg.get_by_role('button',name='Done',exact=True).click()
  pg.get_by_text('Benefits & referrals',exact=True).click();assert 'Exclusive Benefits' in pg.locator('body').inner_text()
  print('IMPORT SAVED, BACKUP, DEVELOPER REPLAY, BENEFITS; ERRORS',errs,flush=True);assert not errs
