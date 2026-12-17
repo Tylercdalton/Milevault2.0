@@ -1,0 +1,234 @@
+{
+  "errors": [],
+  "shots": [
+    {
+      "file": "01-welcome.png",
+      "note": "Welcome / marketing gate",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "02-signup.png",
+      "note": "Create Account + beta code",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "03-login.png",
+      "note": "Sign in",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "04-home-preview-guest.png",
+      "note": "Home after Preview without account",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "05-home-with-trips.png",
+      "note": "Home overview with sample trips",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "06-add-choice.png",
+      "note": "Log a Trip sheet (GPS / Manual)",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "07-manual-route.png",
+      "note": "Manual trip \u2014 Route step",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "08-manual-details.png",
+      "note": "Manual trip \u2014 Details step",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "09-manual-review.png",
+      "note": "Manual trip \u2014 Review step",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "10-gps-tracking.png",
+      "note": "GPS tracking with accuracy/gaps",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "11-trips-list.png",
+      "note": "Trips list + category filters",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "12-import-stride.png",
+      "note": "Import \u2014 Stride source selected",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "13-import-csv.png",
+      "note": "Import \u2014 CSV / Sheets",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "14-import-claude.png",
+      "note": "Import \u2014 Claude paste",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "15-import-review.png",
+      "note": "Import review / approve",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "16-import-done.png",
+      "note": "Import complete \u2014 saved",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "17-trips-after-import.png",
+      "note": "Trips after Stride import",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "18-trip-detail.png",
+      "note": "Trip detail",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "19-trip-edit.png",
+      "note": "Trip edit",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "20-reports.png",
+      "note": "Reports / summaries",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "21-reports-export.png",
+      "note": "Reports lower / export area",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "22-settings.png",
+      "note": "Settings / More",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "23-settings-dark.png",
+      "note": "Dark mode settings",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "24-archive.png",
+      "note": "Archive restore/purge",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "25-benefits.png",
+      "note": "Benefits & referrals",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "26-backup.png",
+      "note": "Backup & transfer",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "27-entities.png",
+      "note": "Business entities",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "28-productivity-routines.png",
+      "note": "Productivity \u2014 Routines",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "29-productivity-review.png",
+      "note": "Productivity \u2014 Review",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "30-productivity-calendar.png",
+      "note": "Productivity \u2014 Calendar",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "31-productivity-batch.png",
+      "note": "Productivity \u2014 Batch",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "32-productivity-payroll.png",
+      "note": "Productivity \u2014 Payroll",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "33-routine-edit.png",
+      "note": "New routine editor",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "34-developer.png",
+      "note": "Developer tools",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "35-gps-gap-replay.png",
+      "note": "Synthetic GPS gap (no beeline)",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "36-desktop-home.png",
+      "note": "Desktop 1440 home",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "37-desktop-trips.png",
+      "note": "Desktop trips",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    },
+    {
+      "file": "38-desktop-reports.png",
+      "note": "Desktop reports",
+      "title": "MileVault Pro",
+      "url": "http://127.0.0.1:8787/"
+    }
+  ],
+  "capturedAt": "2026-12-17T02:40:32Z"
+}

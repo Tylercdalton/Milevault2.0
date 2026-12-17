@@ -1,0 +1,9 @@
+# Payroll and HR integration plan
+Current beta: user-generated PDF/CSV, filters by date range/category/business, destination contact (accountant, bookkeeper, payroll, HR, employer), recipient saved locally, share files or download and open a draft. No automatic delivery or provider account access. 
+## Proposed optional next phase
+1. Employer setup: company, contact, pay period schedule, employee ID, reimbursement rate if applicable (separate from IRS tax deduction).
+2. Provider adapter: determine supported receipt/expense/reimbursement import or endpoint for the employer's actual HR/payroll platform (e.g. BambooHR). Do not assume the platform exposes a mileage reimbursement endpoint. Confirm sandbox account, approved scopes, supported fields, and any paid API features.
+3. Preview and approval: employee selects eligible business trips, date range, employer entity, reimbursement rate, amounts and purpose; review for GPS gaps and duplicate uploads. Hide personal, medical and charity trips, notes/photos/routes unless deliberately included. 
+4. Authorized transfer: server-side provider credentials, scoped OAuth or documented auth, encrypted token store, no client secrets, explicit consent. Send only needed approved report fields. Employer account and configuration do not grant access to all local trips. For automatic delivery, user opts into schedule and review rules; offer cancel/pause, clear delivery history and revocation.
+5. Reliability: idempotency key (employee/pay period/report version), retries with backoff, no duplicate reimbursements, status based on provider acknowledgment, manual file fallback, audit trail. Provider sandbox then limited employer pilot before enabling.
+6. Desktop option: the same reporting/edit workflow works on a computer. Current local backup transfer is manual and preserves existing records on merge; cross-device edits would require separately approved conflict-aware sync.

@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {rateFor,deduction,currentPlan,tripMonth,normalizeTrip,validDate} from '../src/domain.js';
+import {parseTrips,exportCsv} from '../src/importCsv.js';
+test('rate changes on July 1 and historical years',()=>{assert.equal(rateFor('Business','2026-06-30'),.725);assert.equal(rateFor('Business','2026-07-01'),.76);assert.equal(rateFor('Medical','2026-07-01'),.235);assert.equal(deduction(100,'Business','2024-05-01'),67);assert.equal(rateFor('Business','2027-01-01'),0);});
+test('expiry is fail closed',()=>{assert.equal(currentPlan('trial',100,null,100),'free');assert.equal(currentPlan('trial',101,null,100),'trial');assert.equal(currentPlan('pro',null,0,100),'free');});
+test('new trips use UUID and createdAt, not id',()=>{let t=normalizeTrip({date:'2026-06-01',miles:'9',category:'Business'});assert.equal(t.miles,9);assert.equal(tripMonth(t),new Date().toISOString().slice(0,7));assert.throws(()=>normalizeTrip({...t,miles:-1}));assert.equal(validDate('2026-02-30'),false);});
+test('CSV handles quoted commas, notes and TSV',()=>{const [t]=parseTrips('Date,Miles,Category,From,To,Notes\n2026-06-01,3,Business,"A, AL",B,"a,b"');assert.equal(t.from,'A, AL');assert.equal(t.notes,'a,b');assert.equal(parseTrips('date\tmiles\n2026-01-01\t5')[0].category,'Personal');assert.throws(()=>parseTrips('name,km\nA,100'));assert.match(exportCsv([['=2+2']]),/\x27=2\+2/);});
