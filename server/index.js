@@ -19,7 +19,10 @@ function fail(status,message){throw Object.assign(new Error(message),{status});}
 async function body(req){let text='';for await(const chunk of req){text+=chunk;if(text.length>12000)fail(413,'Request too large.');}try{return JSON.parse(text);}catch{fail(400,'Invalid request.');}}
 async function api(req,res,url){
  if(req.method!=='POST')return json(res,405,{error:'Method not allowed.'});
- const origin=req.headers.origin;if(origin&&new URL(origin).host!==req.headers.host)return json(res,403,{error:'Origin not allowed.'});
+ // Prefer Sec-Fetch-Site: comparing Origin to Host breaks behind published proxies.
+ // Missing header = non-browser clients (tests, curl). Browsers send same-origin|none|cross-site.
+ const site=String(req.headers['sec-fetch-site']||'');
+ if(site==='cross-site'||site==='same-site')return json(res,403,{error:'Origin not allowed.'});
  const addr=req.socket.remoteAddress;const t=Date.now();for(const [k,v] of limits)if(t-v.time>60000)limits.delete(k);
  const rate=limits.get(addr)||{time:t,count:0};if(++rate.count>20)return json(res,429,{error:'Too many attempts. Try again in a minute.'});limits.set(addr,rate);
  const b=await body(req), users=accounts();
