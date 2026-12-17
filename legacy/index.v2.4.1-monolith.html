@@ -8078,7 +8078,8 @@ async function notifyAdmin(name, email, phone) {
     });
   } catch (e) {}
 }
-const BETA_CODE = 'VAULT2026';
+// Legacy archive only — beta codes are not stored in this file. Use the current app + MV_BETA_CODE.
+const BETA_CODE = null;
 const loadUser = () => {
   if (PREVIEW_NO_LOGIN) return DEMO_USER;
   try {
@@ -8116,7 +8117,7 @@ function RegistrationScreen({
     if (!form.name.trim()) return setError('Please enter your name');
     if (!form.email.trim() || !form.email.includes('@')) return setError('Please enter a valid email');
     if (!form.phone.trim()) return setError('Please enter your phone number');
-    if (form.code.trim().toUpperCase() !== BETA_CODE) return setError('Invalid beta access code. Contact Tyler for access.');
+    if (!BETA_CODE || form.code.trim().toUpperCase() !== String(BETA_CODE).toUpperCase()) return setError('This archived build no longer accepts signup. Use the current MileVault app.');
     if (!form.agree) return setError('Please agree to the terms to continue');
     setError('');
     setLoading(true);
