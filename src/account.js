@@ -44,7 +44,7 @@ function RegistrationScreen({
     if (!form.name.trim()) return setError('Please enter your name');
     if (!form.email.trim() || !form.email.includes('@')) return setError('Please enter a valid email');
     if (!form.phone.trim()) return setError('Please enter your phone number');
-    if(!form.code.trim()) return setError('Enter your beta access code.');
+    if(!form.code.trim()) return setError('Enter the same beta access code you saved as MV_BETA_CODE in App Secrets (or use Preview without account).');
     if(form.password.length<10)return setError('Use a password with at least 10 characters.');
     if(!vaultMatches(form.email))return setError('This browser already contains another account’s vault. Use a different browser profile.');
     if (!form.agree) return setError('Please agree to the terms to continue');
@@ -69,6 +69,22 @@ function RegistrationScreen({
     setLoading(true);
     try{saveUser(await login(form.email,form.password));onComplete();}
     catch(e){setError(e.message);}finally{setLoading(false);}
+  };
+  const continuePreview = () => {
+    const guest={name:'Preview Guest',email:'preview@local',phone:'0000000000',referralCode:'PREVIEW',preview:true};
+    if(!vaultMatches(guest.email))return setError('This browser already contains another account’s vault. Use a different browser profile.');
+    try{
+      if(!localStorage.getItem('mv_trips')){
+        const sample=[
+          {id:crypto.randomUUID(),date:new Date().toISOString().slice(0,10),from:'Home',to:'Clinic',miles:8.4,category:'Business',purpose:'Client visit',entity:'',notes:'',createdAt:new Date().toISOString()},
+          {id:crypto.randomUUID(),date:new Date().toISOString().slice(0,10),from:'Clinic',to:'Pharmacy',miles:3.2,category:'Business',purpose:'Delivery',entity:'',notes:'',createdAt:new Date().toISOString()}
+        ];
+        localStorage.setItem('mv_trips',JSON.stringify(sample));
+      }
+      localStorage.setItem('mv_state',JSON.stringify({screen:'home',plan:'pro',trialEndsAt:null,bonusMonths:0,proUntil:Date.now()+90*86400000}));
+    }catch{}
+    saveUser(guest);
+    onComplete();
   };
   if (mode === 'approved') return /*#__PURE__*/React.createElement("div", {
     style: {
@@ -188,16 +204,33 @@ function RegistrationScreen({
       fontWeight: 600,
       cursor: 'pointer',
       outline: 'none',
+      fontFamily: 'inherit',
+      marginBottom: 12
+    }
+  }, "Sign In"), /*#__PURE__*/React.createElement("button", {
+    onClick: continuePreview,
+    style: {
+      width: '100%',
+      maxWidth: 360,
+      padding: '14px',
+      borderRadius: 14,
+      border: 'none',
+      background: 'rgba(255,255,255,0.12)',
+      color: 'rgba(255,255,255,0.95)',
+      fontSize: 15,
+      fontWeight: 600,
+      cursor: 'pointer',
+      outline: 'none',
       fontFamily: 'inherit'
     }
-  }, "Sign In"), /*#__PURE__*/React.createElement("div", {
+  }, "Preview without account"), /*#__PURE__*/React.createElement("div", {
     style: {
       marginTop: 32,
       fontSize: 11,
       color: 'rgba(255,255,255,0.5)',
       textAlign: 'center'
     }
-  }, "Beta v3.0 \xB7 By invitation only"));
+  }, "Beta v3.0 \xB7 Preview keeps trips on this device only"));
   if (mode === 'login') return /*#__PURE__*/React.createElement("div", {
     style: {
       position: 'fixed',
@@ -505,6 +538,23 @@ function RegistrationScreen({
       boxShadow: loading ? 'none' : `0 4px 14px ${accent}50`
     }
   }, loading ? 'Creating account…' : 'Join Beta'), /*#__PURE__*/React.createElement("button", {
+    onClick: continuePreview,
+    type: 'button',
+    style: {
+      width: '100%',
+      padding: '12px',
+      marginTop: 10,
+      borderRadius: 12,
+      border: 'none',
+      background: 'transparent',
+      color: accent,
+      fontSize: 14,
+      fontWeight: 600,
+      cursor: 'pointer',
+      outline: 'none',
+      fontFamily: 'inherit'
+    }
+  }, "Skip — Preview without account"), /*#__PURE__*/React.createElement("button", {
     onClick: () => {
       setError('');
       setMode('welcome');
