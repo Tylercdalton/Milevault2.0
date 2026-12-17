@@ -3,7 +3,11 @@ import {RouteTrace} from "./tracking.jsx";
 import React from "react";
 import { deduction, rateFor } from './domain.js';
 
-function TripRouteMap({coords,segments}) {return React.createElement(RouteTrace,{segments:segments?.length?segments:[coords]});}
+function TripRouteMap({coords,segments}) {
+  if(Array.isArray(segments)&&segments.length)return React.createElement(RouteTrace,{segments});
+  // Legacy flattened points cannot establish continuous recording across GPS gaps.
+  return React.createElement('div',{className:'gps-notice warning',role:'status'},'Legacy GPS points are saved, but route continuity is unknown. No connecting line is shown.');
+}
 
 function TripDetail({
   trip,
@@ -43,7 +47,7 @@ function TripDetail({
     borderRadius: 10,
     outline: 'none',
     border: `1.5px solid ${accent}40`,
-    background: '#F9F9FB',
+    background: 'var(--surface, #F9F9FB)',
     fontSize: 14,
     fontWeight: 500,
     color: 'var(--ink, #1a1a1a)',
@@ -161,7 +165,7 @@ function TripDetail({
       padding: '20px 16px',
       paddingBottom: 100
     }
-  }, !editing ? /*#__PURE__*/React.createElement(React.Fragment, null, trip.photo?.dataUrl&&/^data:image\/(png|jpeg|webp);base64,/.test(trip.photo.dataUrl)&&React.createElement("img",{src:trip.photo.dataUrl,alt:"Trip attachment",style:{width:"100%",maxHeight:240,objectFit:"contain",borderRadius:12,marginBottom:12}}), trip.coords && trip.coords.length > 1 && /*#__PURE__*/React.createElement(TripRouteMap, {
+  }, !editing ? /*#__PURE__*/React.createElement(React.Fragment, null, trip.photo?.dataUrl&&/^data:image\/(png|jpeg|webp);base64,/.test(trip.photo.dataUrl)&&React.createElement("img",{src:trip.photo.dataUrl,alt:"Trip attachment",style:{width:"100%",maxHeight:240,objectFit:"contain",borderRadius:12,marginBottom:12}}), (trip.routeSegments?.length || trip.coords?.length > 1) && /*#__PURE__*/React.createElement(TripRouteMap, {
     coords: trip.coords,segments:trip.routeSegments,
     accent: accent
   }), (trip.from || trip.to) && /*#__PURE__*/React.createElement("div", {
@@ -236,7 +240,7 @@ function TripDetail({
       justifyContent: 'space-between',
       alignItems: 'flex-start',
       padding: '12px 0',
-      borderBottom: '0.5px solid #F0F0F5'
+      borderBottom: '0.5px solid var(--border, #F0F0F5)'
     }
   }, /*#__PURE__*/React.createElement("span", {
     style: {

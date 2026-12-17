@@ -1,4 +1,4 @@
-import { useState, useRef, Icon, CAT_COLORS, CatPill, shortAddr } from './shared.js';
+import { useState, useRef, Icon, CAT_COLORS, CatPill, shortAddr, fmtMi } from './shared.js';
 import { parseTrips } from './importCsv.js';
 import { rateFor, IRS_RATES } from './domain.js';
 import React from "react";
@@ -50,7 +50,7 @@ function ImportScreen({
   const approve = () => {
     const t = editMode ? editBuf : trip;
     // Persist immediately so leaving via tab bar still keeps imports
-    if (!onSave(t)) return;
+    if (!onSave([t])) return;
     setApproved(a => [...a, t]);
     setEditMode(false);
     if (current + 1 >= parsed.length) {
@@ -152,7 +152,8 @@ function ImportScreen({
     color: s.color
   }), s.label))), /*#__PURE__*/React.createElement("div", {
     style: {
-      background: sourceHint === 'stride' ? '#FFF5E6' : '#EBF4FF',
+      background: 'var(--card, white)',
+      border: '1px solid var(--border, #E5E5EA)',
       borderRadius: 12,
       padding: '12px 14px',
       fontSize: 12,
@@ -160,7 +161,7 @@ function ImportScreen({
       lineHeight: 1.55,
       marginBottom: 14
     }
-  }, sourceHint === 'stride' ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("b", null, "From Stride:"), " Taxes \u2192 Get My Report \u2192 email the ", /*#__PURE__*/React.createElement("b", null, "Mileage"), " CSV (not Expenses). Distance may include \"mi\"; Job Category maps to Business/Personal. Addresses are often missing \u2014 we keep miles and job.") : sourceHint === 'claude' ? "Paste a CSV table from Claude/ChatGPT (markdown fences OK). Headers: Date, Miles, Category, From, To, Purpose." : "CSV/TSV with Date (YYYY-MM-DD), Miles, Category. From/To optional."), /*#__PURE__*/React.createElement("div", {
+  }, sourceHint === 'stride' ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("b", null, "From Stride:"), " Taxes \u2192 Get My Report \u2192 email the ", /*#__PURE__*/React.createElement("b", null, "Mileage"), " CSV (not Expenses). Distance may include \"mi\"; Job Category maps to Business/Personal. Unclassified rows default to Personal until you review them. Addresses are often missing \u2014 we keep miles and job.") : sourceHint === 'claude' ? "Paste a CSV table from Claude/ChatGPT (markdown fences OK). Headers: Date, Miles, Category, From, To, Purpose." : "CSV/TSV with Date (YYYY-MM-DD), Miles, Category. From/To optional."), /*#__PURE__*/React.createElement("div", {
     onDragOver: e => {
       e.preventDefault();
       setDragging(true);
@@ -474,7 +475,7 @@ function ImportScreen({
     }
   })), /*#__PURE__*/React.createElement("div", {
     style: {
-      flex: 1
+      flex: 1, minWidth: 0, overflowWrap: 'anywhere'
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
@@ -489,7 +490,7 @@ function ImportScreen({
       fontWeight: 600,
       color: 'var(--ink, #1a1a1a)'
     }
-  }, trip.to || '—')))), [['Miles', `${trip.miles} mi`], ['Est. Deduction', ded > 0 ? `$${ded.toFixed(2)}` : 'None (Personal)'], ['Purpose', trip.purpose || '—'], trip.entity ? ['Entity', trip.entity] : null].filter(Boolean).map(([k, v]) => /*#__PURE__*/React.createElement("div", {
+  }, trip.to || '—')))), [['Miles', fmtMi(Number(trip.miles))], ['Est. Deduction', ded > 0 ? `$${ded.toFixed(2)}` : 'None (Personal)'], ['Purpose', trip.purpose || '—'], trip.entity ? ['Entity', trip.entity] : null].filter(Boolean).map(([k, v]) => /*#__PURE__*/React.createElement("div", {
     key: k,
     style: {
       padding: '10px 16px',
@@ -506,7 +507,8 @@ function ImportScreen({
     style: {
       fontSize: 13,
       fontWeight: 600,
-      color: k === 'Est. Deduction' && ded > 0 ? '#34C759' : '#1a1a1a'
+      color: k === 'Est. Deduction' && ded > 0 ? '#34C759' : 'var(--ink, #1a1a1a)',
+      maxWidth: '65%', textAlign: 'right', overflowWrap: 'anywhere'
     }
   }, v))), /*#__PURE__*/React.createElement("button", {
     onClick: startEdit,
@@ -596,8 +598,8 @@ function ImportScreen({
       padding: '5px 12px',
       borderRadius: 20,
       border: 'none',
-      background: editBuf.category === cat ? CAT_COLORS[cat].bg : '#F2F2F7',
-      color: editBuf.category === cat ? 'white' : '#3a3a3c',
+      background: editBuf.category === cat ? CAT_COLORS[cat].bg : 'var(--surface, #F2F2F7)',
+      color: editBuf.category === cat ? 'white' : 'var(--ink-secondary, #3a3a3c)',
       fontSize: 12,
       fontWeight: 600,
       cursor: 'pointer',
@@ -710,7 +712,7 @@ function ImportScreen({
       fontSize: 11,
       color: 'var(--muted, #8E8E93)'
     }
-  }, t.miles, " mi"))))), phase === 'done' && /*#__PURE__*/React.createElement("div", {
+  }, fmtMi(Number(t.miles))))))), phase === 'done' && /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       flexDirection: 'column',

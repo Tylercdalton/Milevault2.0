@@ -3,7 +3,18 @@ import {BUSINESS_INFO,PrefsContext} from './shared.js';
 import {localDate,categories} from './domain.js';
 import {newRoute,ingest,disconnect,pauseRoute,resumeRoute,routeDuration,recoverRoute,checkpoint,loadRoute,clearRoute,reviewData,MAX_GAP_MS} from './gps.js';
 export function RouteTrace({segments=[],className=''}){
- const all=segments.flat().filter(x=>Array.isArray(x)&&x.length>=2&&x.every(Number.isFinite));
+ // Invalid points break the trace rather than joining their neighbours.
+ const safe=[];
+ for(const segment of Array.isArray(segments)?segments:[]){
+   let run=[];
+   for(const p of Array.isArray(segment)?segment:[]){
+     if(Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=90&&Math.abs(p[1])<=180)run.push(p);
+     else if(run.length){safe.push(run);run=[];}
+   }
+   if(run.length)safe.push(run);
+ }
+ segments=safe;
+ const all=segments.flat();
  if(!all.length)return <div className={'route-trace empty '+className}>Waiting for a usable GPS fix</div>;
  const lat0=all[0][0],lon0=all[0][1],cos=Math.max(.01,Math.cos(lat0*Math.PI/180));
  const xy=([lat,lon])=>[(((lon-lon0+540)%360)-180)*cos,-(lat-lat0)];

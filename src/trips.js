@@ -118,7 +118,7 @@ function TripsScreen({
       borderRadius: 20,
       border: 'none',
       background: filter === cat ? accent : 'rgba(142,142,147,0.12)',
-      color: filter === cat ? 'white' : '#3a3a3c',
+      color: filter === cat ? 'white' : 'var(--ink-secondary, #3a3a3c)',
       fontSize: 12,
       fontWeight: 600,
       cursor: 'pointer',
