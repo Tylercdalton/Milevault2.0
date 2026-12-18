@@ -24,6 +24,8 @@ import Foundation
     private var meters: CLLocationDistance = 0
     private var gaps = 0
     private var lastAccepted: CLLocation?
+    /// After an impossible-speed rejection, the next valid fix re-anchors without bridging meters.
+    private var breakPending = false
     private var startedAt: Date?
     private var paused = false
     private var listeners: [(String, [String: Any]) -> Void] = []
@@ -57,6 +59,7 @@ import Foundation
             meters = 0
             gaps = 0
             lastAccepted = nil
+            breakPending = false
             startedAt = Date()
             paused = false
             persistLocked()
@@ -75,6 +78,7 @@ import Foundation
             sessionId = nil
             paused = false
             lastAccepted = nil
+            breakPending = false
             segments = [[]]
             meters = 0
             gaps = 0
@@ -93,6 +97,7 @@ import Foundation
             paused = true
             // Drop anchor so distance while paused is never credited on resume.
             lastAccepted = nil
+            breakPending = true
             if !segments.isEmpty { segments.append([]) }
             persistLocked()
             return snapshot()
@@ -105,6 +110,7 @@ import Foundation
             guard sessionId != nil else { return false }
             paused = false
             lastAccepted = nil
+            breakPending = true
             return true
         }
         guard active else { return }
@@ -122,6 +128,7 @@ import Foundation
             meters = json["meters"] as? Double ?? 0
             gaps = json["gaps"] as? Int ?? 0
             paused = json["paused"] as? Bool ?? false
+            breakPending = json["breakPending"] as? Bool ?? false
             if let iso = json["startedAt"] as? String {
                 startedAt = ISO8601DateFormatter().date(from: iso)
             }
@@ -165,17 +172,24 @@ import Foundation
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= maxAccuracyMeters else { return }
         let age = -location.timestamp.timeIntervalSinceNow
         if age > maxStaleSeconds || location.timestamp.timeIntervalSinceNow > maxFutureSeconds { return }
+        // Keep lastAccepted across jump rejection so out-of-order / delayed fixes stay rejected.
         if let last = lastAccepted, location.timestamp <= last.timestamp { return }
+
+        if breakPending {
+            breakPending = false
+            if segments.isEmpty || segments.last?.isEmpty == false { segments.append([]) }
+            segments[segments.count - 1].append(location)
+            lastAccepted = location
+            return
+        }
 
         if let last = lastAccepted {
             let dt = location.timestamp.timeIntervalSince(last.timestamp)
             let dist = location.distance(from: last)
-            // Impossible speed: open a gap and drop the anchor so a later fix cannot
-            // credit the skipped distance once elapsed time makes the jump look legal.
+            // Impossible speed: count a gap and require the next fix to re-anchor (no meters).
             if dt > 0 && (dist / dt) > maxSpeedMetersPerSecond {
                 gaps += 1
-                lastAccepted = nil
-                if segments.last?.isEmpty == false { segments.append([]) }
+                breakPending = true
                 return
             }
             if dt > maxGapSeconds {
@@ -216,6 +230,7 @@ import Foundation
             "meters": meters,
             "gaps": gaps,
             "paused": paused,
+            "breakPending": breakPending,
             "startedAt": ISO8601DateFormatter().string(from: startedAt ?? Date()),
             "segments": segments.map { seg in seg.map { ["lat": $0.coordinate.latitude, "lon": $0.coordinate.longitude] } }
         ]
