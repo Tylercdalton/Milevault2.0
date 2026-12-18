@@ -65,6 +65,14 @@ function App() {
   const [trialEndsAt, setTrialEndsAt] = useState(saved.trialEndsAt || null);
   const [bonusMonths, setBonusMonths] = useState(saved.bonusMonths || 0);
   const [proUntil, setProUntil] = useState(saved.proUntil || null);
+  // Preview Guest previously wrote pro into localStorage, then React state overwrote it as free.
+  useEffect(() => {
+    if (!user?.preview) return;
+    if (currentPlan(plan, trialEndsAt, proUntil) !== 'free') return;
+    const until = Date.now() + 90 * 86400000;
+    setPlan('pro');
+    setProUntil(until);
+  }, [user]);
   // Modals
   const [deleteConfirm, setDeleteConfirm] = useState(null); // trip pending delete
   const [showPaywall, setShowPaywall] = useState(false);
@@ -452,7 +460,30 @@ function App() {
   if (!user) {
     return /*#__PURE__*/React.createElement(RegistrationScreen, {
       accent: accent,
-      onComplete: () => setUser(loadUser())
+      onComplete: () => {
+        // Preview/signup writes plan + seed trips to localStorage before App state updates.
+        // Reload those values here so the free-tier gate and trip list stay in sync.
+        const nextUser = loadUser();
+        const billing = read('mv_state', {});
+        if (billing.plan) setPlan(billing.plan);
+        if (billing.trialEndsAt != null) setTrialEndsAt(billing.trialEndsAt);
+        if (Number.isFinite(billing.bonusMonths)) setBonusMonths(billing.bonusMonths);
+        if (billing.proUntil != null) setProUntil(billing.proUntil);
+        try {
+          const data = JSON.parse(localStorage.getItem('mv_trips') || '[]');
+          if (Array.isArray(data)) {
+            setTrips(data.filter(t => t && typeof t === 'object' && Number.isFinite(Number(t.miles))).map(t => ({
+              ...t,
+              miles: Number(t.miles),
+              from: String(t.from || ''),
+              to: String(t.to || ''),
+              purpose: String(t.purpose || ''),
+              notes: String(t.notes || '')
+            })));
+          }
+        } catch {}
+        setUser(nextUser);
+      }
     });
   }
   const navItems=[['home','Home'],['trips','Trips'],['reports','Reports'],['productivity','Routines'],['benefits','Benefits'],['settings','Settings']];
