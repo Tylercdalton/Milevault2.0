@@ -94,7 +94,7 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  };
 
  const applyNativeTrip=(trip,forceStatus)=>{
-  if(!trip?.id||storageFailed.current||!alive.current)return;
+  if(!trip?.id||storageFailed.current||!alive.current)return false;
   const segments=Array.isArray(trip.segments)?trip.segments.map(seg=>(Array.isArray(seg)?seg:[]).map(([lat,lon])=>({lat,lon,accuracy:20,t:Date.now()}))):[];
   const paused=forceStatus==='paused'||trip.paused===true||route.current.status==='paused';
   const next={
@@ -110,7 +110,7 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
    breakReason:null,
    startedAt:trip.startedAt?Date.parse(trip.startedAt)||route.current.startedAt:route.current.startedAt
   };
-  store(next);
+  return store(next);
  };
 
  const attachNativeListener=()=>{
@@ -164,12 +164,12 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
     return;
    }
    usingNative.current=true;
-   applyNativeTrip(trip,'recording');
+   if(!applyNativeTrip(trip,'recording')||storageFailed.current)return;
    setError(nativeReadyMessage(trip));
    setBgBlocked(false);
    attachNativeListener();
   }catch(e){
-   if(!alive.current||token!==nativeStartGen.current)return;
+   if(!alive.current||token!==nativeStartGen.current||storageFailed.current)return;
    usingNative.current=false;
    setError((e?.message||'Native GPS failed')+' Falling back to Safari GPS (foreground only).');
    startWeb();
@@ -192,7 +192,7 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
      }
      if(trip?.id){
       usingNative.current=true;
-      applyNativeTrip(trip,trip.paused?'paused':'recording');
+      if(!applyNativeTrip(trip,trip.paused?'paused':'recording')||storageFailed.current)return;
       attachNativeListener();
       setError(trip.paused
        ?'Native trip restored (paused). Resume when ready.'

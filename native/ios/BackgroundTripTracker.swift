@@ -170,8 +170,12 @@ import Foundation
         if let last = lastAccepted {
             let dt = location.timestamp.timeIntervalSince(last.timestamp)
             let dist = location.distance(from: last)
-            // Match web: impossible speed is rejected without becoming the next anchor.
+            // Impossible speed: open a gap and drop the anchor so a later fix cannot
+            // credit the skipped distance once elapsed time makes the jump look legal.
             if dt > 0 && (dist / dt) > maxSpeedMetersPerSecond {
+                gaps += 1
+                lastAccepted = nil
+                if segments.last?.isEmpty == false { segments.append([]) }
                 return
             }
             if dt > maxGapSeconds {
@@ -232,7 +236,8 @@ import Foundation
             "lat": location.coordinate.latitude,
             "lon": location.coordinate.longitude,
             "accuracy": location.horizontalAccuracy,
-            "t": ISO8601DateFormatter().string(from: location.timestamp)
+            // Epoch seconds keep sub-second precision across restore.
+            "t": location.timestamp.timeIntervalSince1970
         ]
     }
 
@@ -242,8 +247,18 @@ import Foundation
               let lon = dict["lon"] as? Double else { return nil }
         let accuracy = dict["accuracy"] as? Double ?? 20
         let when: Date
-        if let iso = dict["t"] as? String, let parsed = ISO8601DateFormatter().date(from: iso) {
-            when = parsed
+        if let epoch = dict["t"] as? Double {
+            when = Date(timeIntervalSince1970: epoch)
+        } else if let iso = dict["t"] as? String {
+            let fmt = ISO8601DateFormatter()
+            fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let parsed = fmt.date(from: iso) {
+                when = parsed
+            } else if let parsed = ISO8601DateFormatter().date(from: iso) {
+                when = parsed
+            } else {
+                return nil
+            }
         } else {
             // Legacy checkpoints without timestamps: clear the anchor so the next fix starts a gap.
             return nil
