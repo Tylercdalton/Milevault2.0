@@ -50,6 +50,8 @@ export function RouteTrace({segments=[],className='',miles,live=true}){
 export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  const canNative=hasNativeGps();
  const usingNative=useRef(false);
+ const alive=useRef(true);
+ const nativeStartGen=useRef(0);
  const route=useRef(initialRoute?recoverRoute(initialRoute):newRoute());
  const [view,setView]=useState(route.current);
  const [error,setError]=useState(initialRoute
@@ -69,18 +71,22 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
   }catch{/* user may deny; tracking still works while visible */}
  };
 
- const haltNative=async()=>{
-  if(!usingNative.current)return;
-  try{await window.MileVaultNative.pauseGpsTrip?.();}catch{}
+ const stopNativeHard=async()=>{
+  usingNative.current=false;
+  try{nativeUnsub.current?.();}catch{}
+  nativeUnsub.current=null;
+  if(!canNative)return;
+  try{await window.MileVaultNative.stopGpsTrip?.();}catch{}
  };
 
  const store=next=>{
   route.current=next;setView(next);
-  try{checkpoint(next);storageFailed.current=false;return true;}
+  if(storageFailed.current)return false;
+  try{checkpoint(next);return true;}
   catch{
    storageFailed.current=true;
    stopWatch();
-   haltNative();
+   stopNativeHard();
    releaseWake();
    setError('Device storage is full or unavailable. Recording stopped. Review the captured trip before leaving.');
    return false;
@@ -88,7 +94,7 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  };
 
  const applyNativeTrip=(trip,forceStatus)=>{
-  if(!trip?.id)return;
+  if(!trip?.id||storageFailed.current||!alive.current)return;
   const segments=Array.isArray(trip.segments)?trip.segments.map(seg=>(Array.isArray(seg)?seg:[]).map(([lat,lon])=>({lat,lon,accuracy:20,t:Date.now()}))):[];
   const paused=forceStatus==='paused'||trip.paused===true||route.current.status==='paused';
   const next={
@@ -110,13 +116,16 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  const attachNativeListener=()=>{
   try{nativeUnsub.current?.();}catch{}
   nativeUnsub.current=window.MileVaultNative.onGps?.((event,trip)=>{
-   if(!usingNative.current)return;
+   if(!usingNative.current||storageFailed.current||!alive.current)return;
    if(event==='update'||event==='started'||event==='restored'||event==='resumed'){
     // Late updates must not reopen a paused session.
     if(route.current.status==='paused'&&event==='update')return;
     applyNativeTrip(trip,event==='resumed'?'recording':undefined);
    }
-   if(event==='paused')applyNativeTrip(trip,'paused');
+   if(event==='paused'){
+    if(route.current.status==='paused')return;
+    applyNativeTrip(trip,'paused');
+   }
    if(event==='auth'&&trip?.status==='denied')setError('Location permission denied in iPhone Settings.');
    if(event==='error')setError(trip?.message||'Native GPS error');
   });
@@ -147,14 +156,20 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  };
 
  const startNative=async()=>{
+  const token=++nativeStartGen.current;
   try{
    const trip=await window.MileVaultNative.startGpsTrip();
+   if(!alive.current||token!==nativeStartGen.current){
+    try{await window.MileVaultNative.stopGpsTrip?.();}catch{}
+    return;
+   }
    usingNative.current=true;
    applyNativeTrip(trip,'recording');
    setError(nativeReadyMessage(trip));
    setBgBlocked(false);
    attachNativeListener();
   }catch(e){
+   if(!alive.current||token!==nativeStartGen.current)return;
    usingNative.current=false;
    setError((e?.message||'Native GPS failed')+' Falling back to Safari GPS (foreground only).');
    startWeb();
@@ -164,13 +179,17 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  const start=()=>canNative?startNative():startWeb();
 
  useEffect(()=>{
+  alive.current=true;
   store(route.current);
-  let cancelled=false;
+  const boot=++nativeStartGen.current;
   (async()=>{
    if(canNative){
     try{
      const trip=await window.MileVaultNative.restoreGpsTrip?.();
-     if(cancelled)return;
+     if(!alive.current||boot!==nativeStartGen.current){
+      if(trip?.id){try{await window.MileVaultNative.stopGpsTrip?.();}catch{}}
+      return;
+     }
      if(trip?.id){
       usingNative.current=true;
       applyNativeTrip(trip,trip.paused?'paused':'recording');
@@ -183,7 +202,7 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
      }
     }catch{/* fall through to a fresh start */}
    }
-   if(!cancelled&&!initialRoute&&!storageFailed.current)start();
+   if(alive.current&&boot===nativeStartGen.current&&!initialRoute&&!storageFailed.current)start();
   })();
   const t=setInterval(()=>{
    const time=Date.now();setNow(time);
@@ -204,7 +223,8 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
   };
   document.addEventListener('visibilitychange',vis);
   return()=>{
-   cancelled=true;
+   alive.current=false;
+   nativeStartGen.current++;
    stopWatch();clearInterval(t);document.removeEventListener('visibilitychange',vis);releaseWake();
    try{nativeUnsub.current?.();}catch{}
   };
@@ -235,7 +255,8 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
 
  const cancel=async()=>{
   if(!confirm('Discard this unsaved recording?'))return;
-  if(usingNative.current){try{await window.MileVaultNative.stopGpsTrip();}catch{}usingNative.current=false;}
+  nativeStartGen.current++;
+  await stopNativeHard();
   stopWatch();releaseWake();clearRoute();onCancel();
  };
 

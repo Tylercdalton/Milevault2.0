@@ -85,8 +85,11 @@ import Foundation
     }
 
     func pause() {
+        let alreadyPaused: Bool = queue.sync { paused && sessionId != nil }
+        if alreadyPaused { return }
         manager.stopUpdatingLocation()
         let snap: [String: Any] = queue.sync {
+            guard sessionId != nil else { return snapshot() }
             paused = true
             // Drop anchor so distance while paused is never credited on resume.
             lastAccepted = nil
@@ -123,14 +126,7 @@ import Foundation
                 startedAt = ISO8601DateFormatter().date(from: iso)
             }
             segments = decodeSegments(json["segments"])
-            if let last = json["lastAccepted"] as? [String: Any],
-               let lat = last["lat"] as? Double,
-               let lon = last["lon"] as? Double {
-                let loc = CLLocation(latitude: lat, longitude: lon)
-                lastAccepted = loc
-            } else {
-                lastAccepted = nil
-            }
+            lastAccepted = decodeLocation(json["lastAccepted"])
             return snapshot()
         }
         emit("restored", snap)
@@ -174,8 +170,11 @@ import Foundation
         if let last = lastAccepted {
             let dt = location.timestamp.timeIntervalSince(last.timestamp)
             let dist = location.distance(from: last)
-            let tooFast = dt > 0 && (dist / dt) > maxSpeedMetersPerSecond
-            if dt > maxGapSeconds || tooFast {
+            // Match web: impossible speed is rejected without becoming the next anchor.
+            if dt > 0 && (dist / dt) > maxSpeedMetersPerSecond {
+                return
+            }
+            if dt > maxGapSeconds {
                 gaps += 1
                 segments.append([])
                 lastAccepted = location
@@ -217,7 +216,7 @@ import Foundation
             "segments": segments.map { seg in seg.map { ["lat": $0.coordinate.latitude, "lon": $0.coordinate.longitude] } }
         ]
         if let last = lastAccepted {
-            payload["lastAccepted"] = ["lat": last.coordinate.latitude, "lon": last.coordinate.longitude]
+            payload["lastAccepted"] = encodeLocation(last)
         }
         if let data = try? JSONSerialization.data(withJSONObject: payload) {
             UserDefaults.standard.set(data, forKey: storeKey)
@@ -226,6 +225,36 @@ import Foundation
 
     private func clearPersistLocked() {
         UserDefaults.standard.removeObject(forKey: storeKey)
+    }
+
+    private func encodeLocation(_ location: CLLocation) -> [String: Any] {
+        [
+            "lat": location.coordinate.latitude,
+            "lon": location.coordinate.longitude,
+            "accuracy": location.horizontalAccuracy,
+            "t": ISO8601DateFormatter().string(from: location.timestamp)
+        ]
+    }
+
+    private func decodeLocation(_ raw: Any?) -> CLLocation? {
+        guard let dict = raw as? [String: Any],
+              let lat = dict["lat"] as? Double,
+              let lon = dict["lon"] as? Double else { return nil }
+        let accuracy = dict["accuracy"] as? Double ?? 20
+        let when: Date
+        if let iso = dict["t"] as? String, let parsed = ISO8601DateFormatter().date(from: iso) {
+            when = parsed
+        } else {
+            // Legacy checkpoints without timestamps: clear the anchor so the next fix starts a gap.
+            return nil
+        }
+        return CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+            altitude: 0,
+            horizontalAccuracy: accuracy,
+            verticalAccuracy: -1,
+            timestamp: when
+        )
     }
 
     private func decodeSegments(_ raw: Any?) -> [[CLLocation]] {
