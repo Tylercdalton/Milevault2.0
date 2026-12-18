@@ -9,18 +9,23 @@ import Foundation
     static let shared = BackgroundTripTracker()
 
     private let manager = CLLocationManager()
-    private let queue = DispatchQueue(label: "milevault.gps", qos: .utility)
+    /// All mutable trip state is read/written only on this queue.
+    private let queue = DispatchQueue(label: "milevault.gps", qos: .userInitiated)
     private let storeKey = "mv.native.activeRoute"
     private let maxAccuracyMeters: CLLocationAccuracy = 65
-    private let maxJumpMeters: CLLocationDistance = 250
+    /// Matches web MAX_SPEED (~145 mph). Fixed meter jumps drop normal highway segments.
+    private let maxSpeedMetersPerSecond: CLLocationSpeed = 65
     private let maxGapSeconds: TimeInterval = 45
+    private let maxStaleSeconds: TimeInterval = 30
+    private let maxFutureSeconds: TimeInterval = 5
 
-    private(set) var sessionId: String?
+    private var sessionId: String?
     private var segments: [[CLLocation]] = [[]]
     private var meters: CLLocationDistance = 0
     private var gaps = 0
     private var lastAccepted: CLLocation?
     private var startedAt: Date?
+    private var paused = false
     private var listeners: [(String, [String: Any]) -> Void] = []
 
     private override init() {
@@ -35,81 +40,124 @@ import Foundation
     }
 
     func onEvent(_ handler: @escaping (String, [String: Any]) -> Void) {
-        listeners.append(handler)
+        queue.async { self.listeners.append(handler) }
     }
 
     func start() throws -> [String: Any] {
-        if sessionId != nil { return snapshot() }
         let status = manager.authorizationStatus
         if status == .notDetermined {
             manager.requestAlwaysAuthorization()
         } else if status != .authorizedAlways && status != .authorizedWhenInUse {
             throw NSError(domain: "MileVaultGPS", code: 1, userInfo: [NSLocalizedDescriptionKey: "Location permission required"])
         }
-        sessionId = UUID().uuidString
-        segments = [[]]
-        meters = 0
-        gaps = 0
-        lastAccepted = nil
-        startedAt = Date()
+        let snap: [String: Any] = try queue.sync {
+            if sessionId != nil { return snapshot() }
+            sessionId = UUID().uuidString
+            segments = [[]]
+            meters = 0
+            gaps = 0
+            lastAccepted = nil
+            startedAt = Date()
+            paused = false
+            persistLocked()
+            return snapshot()
+        }
         manager.startUpdatingLocation()
-        persist()
-        emit("started", snapshot())
-        return snapshot()
+        emit("started", snap)
+        return snap
     }
 
     func stop() -> [String: Any] {
         manager.stopUpdatingLocation()
-        let out = snapshot(ended: true)
-        clearPersist()
-        sessionId = nil
+        let out: [String: Any] = queue.sync {
+            let snap = snapshot(ended: true)
+            clearPersistLocked()
+            sessionId = nil
+            paused = false
+            lastAccepted = nil
+            segments = [[]]
+            meters = 0
+            gaps = 0
+            return snap
+        }
         emit("stopped", out)
         return out
     }
 
     func pause() {
         manager.stopUpdatingLocation()
-        if !segments.isEmpty { segments.append([]) }
-        persist()
-        emit("paused", snapshot())
+        let snap: [String: Any] = queue.sync {
+            paused = true
+            // Drop anchor so distance while paused is never credited on resume.
+            lastAccepted = nil
+            if !segments.isEmpty { segments.append([]) }
+            persistLocked()
+            return snapshot()
+        }
+        emit("paused", snap)
     }
 
     func resume() {
-        guard sessionId != nil else { return }
+        let active: Bool = queue.sync {
+            guard sessionId != nil else { return false }
+            paused = false
+            lastAccepted = nil
+            return true
+        }
+        guard active else { return }
         manager.startUpdatingLocation()
-        emit("resumed", snapshot())
+        emit("resumed", queue.sync { snapshot() })
     }
 
     func restoreIfNeeded() -> [String: Any]? {
         guard let data = UserDefaults.standard.data(forKey: storeKey),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let id = json["id"] as? String else { return nil }
-        sessionId = id
-        meters = json["meters"] as? Double ?? 0
-        gaps = json["gaps"] as? Int ?? 0
-        if let iso = json["startedAt"] as? String {
-            startedAt = ISO8601DateFormatter().date(from: iso)
+              let id = json["id"] as? String, !id.isEmpty else { return nil }
+
+        let snap: [String: Any] = queue.sync {
+            sessionId = id
+            meters = json["meters"] as? Double ?? 0
+            gaps = json["gaps"] as? Int ?? 0
+            paused = json["paused"] as? Bool ?? false
+            if let iso = json["startedAt"] as? String {
+                startedAt = ISO8601DateFormatter().date(from: iso)
+            }
+            segments = decodeSegments(json["segments"])
+            if let last = json["lastAccepted"] as? [String: Any],
+               let lat = last["lat"] as? Double,
+               let lon = last["lon"] as? Double {
+                let loc = CLLocation(latitude: lat, longitude: lon)
+                lastAccepted = loc
+            } else {
+                lastAccepted = nil
+            }
+            return snapshot()
         }
-        emit("restored", snapshot())
-        manager.startUpdatingLocation()
-        return snapshot()
+        emit("restored", snap)
+        if !(json["paused"] as? Bool ?? false) {
+            manager.startUpdatingLocation()
+        }
+        return snap
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         emit("auth", ["status": authLabel(manager.authorizationStatus)])
-        if sessionId != nil, manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
+        let shouldRun: Bool = queue.sync {
+            sessionId != nil && !paused && (manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse)
+        }
+        if shouldRun {
             manager.startUpdatingLocation()
         }
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         queue.async { [weak self] in
-            guard let self, self.sessionId != nil else { return }
+            guard let self, self.sessionId != nil, !self.paused else { return }
             for location in locations {
                 self.ingest(location)
             }
-            self.persist()
-            self.emit("update", self.snapshot())
+            self.persistLocked()
+            self.emitLocked("update", self.snapshot())
         }
     }
 
@@ -119,10 +167,15 @@ import Foundation
 
     private func ingest(_ location: CLLocation) {
         guard location.horizontalAccuracy >= 0, location.horizontalAccuracy <= maxAccuracyMeters else { return }
+        let age = -location.timestamp.timeIntervalSinceNow
+        if age > maxStaleSeconds || location.timestamp.timeIntervalSinceNow > maxFutureSeconds { return }
+        if let last = lastAccepted, location.timestamp <= last.timestamp { return }
+
         if let last = lastAccepted {
             let dt = location.timestamp.timeIntervalSince(last.timestamp)
             let dist = location.distance(from: last)
-            if dt > maxGapSeconds || dist > maxJumpMeters {
+            let tooFast = dt > 0 && (dist / dt) > maxSpeedMetersPerSecond
+            if dt > maxGapSeconds || tooFast {
                 gaps += 1
                 segments.append([])
                 lastAccepted = location
@@ -138,6 +191,7 @@ import Foundation
 
     private func snapshot(ended: Bool = false) -> [String: Any] {
         let coords = segments.map { seg in seg.map { [$0.coordinate.latitude, $0.coordinate.longitude] } }
+        let always = manager.authorizationStatus == .authorizedAlways
         return [
             "id": sessionId ?? "",
             "meters": meters,
@@ -147,29 +201,59 @@ import Foundation
             "segments": coords,
             "startedAt": ISO8601DateFormatter().string(from: startedAt ?? Date()),
             "ended": ended,
-            "backgroundCapable": true
+            "paused": paused,
+            "backgroundCapable": always
         ]
     }
 
-    private func persist() {
+    private func persistLocked() {
         guard let sessionId else { return }
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "id": sessionId,
             "meters": meters,
             "gaps": gaps,
-            "startedAt": ISO8601DateFormatter().string(from: startedAt ?? Date())
+            "paused": paused,
+            "startedAt": ISO8601DateFormatter().string(from: startedAt ?? Date()),
+            "segments": segments.map { seg in seg.map { ["lat": $0.coordinate.latitude, "lon": $0.coordinate.longitude] } }
         ]
+        if let last = lastAccepted {
+            payload["lastAccepted"] = ["lat": last.coordinate.latitude, "lon": last.coordinate.longitude]
+        }
         if let data = try? JSONSerialization.data(withJSONObject: payload) {
             UserDefaults.standard.set(data, forKey: storeKey)
         }
     }
 
-    private func clearPersist() {
+    private func clearPersistLocked() {
         UserDefaults.standard.removeObject(forKey: storeKey)
     }
 
+    private func decodeSegments(_ raw: Any?) -> [[CLLocation]] {
+        guard let rows = raw as? [[Any]] else { return [[]] }
+        let decoded: [[CLLocation]] = rows.map { seg in
+            seg.compactMap { point -> CLLocation? in
+                if let dict = point as? [String: Any],
+                   let lat = dict["lat"] as? Double,
+                   let lon = dict["lon"] as? Double {
+                    return CLLocation(latitude: lat, longitude: lon)
+                }
+                if let pair = point as? [Double], pair.count >= 2 {
+                    return CLLocation(latitude: pair[0], longitude: pair[1])
+                }
+                return nil
+            }
+        }
+        return decoded.isEmpty ? [[]] : decoded
+    }
+
+    /// Safe from any thread. Never call `queue.sync` from inside `queue` work.
     private func emit(_ name: String, _ body: [String: Any]) {
-        DispatchQueue.main.async { self.listeners.forEach { $0(name, body) } }
+        queue.async { self.emitLocked(name, body) }
+    }
+
+    private func emitLocked(_ name: String, _ body: [String: Any]) {
+        let handlers = listeners
+        DispatchQueue.main.async { handlers.forEach { $0(name, body) } }
     }
 
     private func authLabel(_ status: CLAuthorizationStatus) -> String {

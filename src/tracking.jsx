@@ -5,7 +5,7 @@ import {newRoute,ingest,disconnect,pauseRoute,resumeRoute,routeDuration,recoverR
 
 const hasNativeGps=()=>!!window.MileVaultNative?.backgroundGps && typeof window.MileVaultNative.startGpsTrip==='function';
 
-export function RouteTrace({segments=[],className='',miles}){
+export function RouteTrace({segments=[],className='',miles,live=true}){
  // Invalid points break the trace rather than joining their neighbours.
  const safe=[];
  for(const segment of Array.isArray(segments)?segments:[]){
@@ -38,7 +38,7 @@ export function RouteTrace({segments=[],className='',miles}){
    <circle cx={start[0]} cy={start[1]} r="7" fill="#34C759" stroke="white" strokeWidth="2"/>
    <circle cx={end[0]} cy={end[1]} r="7" fill="#FF3B30" stroke="white" strokeWidth="2"/>
    <text x={start[0]+10} y={start[1]-8} fontSize="12" fontWeight="700" fill="var(--ink,#1a1a1a)">Start</text>
-   <text x={Math.min(end[0]+10,w-36)} y={end[1]-8} fontSize="12" fontWeight="700" fill="var(--ink,#1a1a1a)">Now</text>
+   <text x={Math.min(end[0]+10,w-36)} y={end[1]-8} fontSize="12" fontWeight="700" fill="var(--ink,#1a1a1a)">{live?'Now':'End'}</text>
   </svg>
   <div className="route-trace-caption">
    <span>On-device route · no street map upload</span>
@@ -48,12 +48,13 @@ export function RouteTrace({segments=[],className='',miles}){
 }
 
 export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
- const native=hasNativeGps();
+ const canNative=hasNativeGps();
+ const usingNative=useRef(false);
  const route=useRef(initialRoute?recoverRoute(initialRoute):newRoute());
  const [view,setView]=useState(route.current);
  const [error,setError]=useState(initialRoute
   ?'Trip recovered. Resume when ready.'
-  :(native?'Background GPS ready. You can lock or leave the app while driving.':'Safari can only track while MileVault stays open on screen.'));
+  :(canNative?'Background GPS ready when Always location is granted.':'Safari can only track while MileVault stays open on screen.'));
  const [now,setNow]=useState(Date.now());
  const [bgBlocked,setBgBlocked]=useState(false);
  const watch=useRef(null),active=useRef(false),generation=useRef(0),storageFailed=useRef(false),wake=useRef(null),nativeUnsub=useRef(null);
@@ -62,36 +63,71 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  const releaseWake=async()=>{try{await wake.current?.release?.();}catch{}wake.current=null;};
  const requestWake=async()=>{
   try{
-   if(!native && navigator.wakeLock?.request){
+   if(!usingNative.current && navigator.wakeLock?.request){
     wake.current=await navigator.wakeLock.request('screen');
    }
   }catch{/* user may deny; tracking still works while visible */}
  };
 
+ const haltNative=async()=>{
+  if(!usingNative.current)return;
+  try{await window.MileVaultNative.pauseGpsTrip?.();}catch{}
+ };
+
  const store=next=>{
   route.current=next;setView(next);
   try{checkpoint(next);storageFailed.current=false;return true;}
-  catch{storageFailed.current=true;stopWatch();releaseWake();setError('Device storage is full or unavailable. Recording stopped. Review the captured trip before leaving.');return false;}
+  catch{
+   storageFailed.current=true;
+   stopWatch();
+   haltNative();
+   releaseWake();
+   setError('Device storage is full or unavailable. Recording stopped. Review the captured trip before leaving.');
+   return false;
+  }
  };
 
- const applyNativeTrip=trip=>{
+ const applyNativeTrip=(trip,forceStatus)=>{
   if(!trip?.id)return;
   const segments=Array.isArray(trip.segments)?trip.segments.map(seg=>(Array.isArray(seg)?seg:[]).map(([lat,lon])=>({lat,lon,accuracy:20,t:Date.now()}))):[];
+  const paused=forceStatus==='paused'||trip.paused===true||route.current.status==='paused';
   const next={
    ...route.current,
    id:trip.id,
-   status:'recording',
+   status:forceStatus||(paused?'paused':'recording'),
    meters:Number(trip.meters)||0,
    gaps:Number(trip.gaps)||0,
    accepted:Number(trip.points)||segments.flat().length,
    segments,
    lastSeen:Date.now(),
+   breakPending:false,
+   breakReason:null,
    startedAt:trip.startedAt?Date.parse(trip.startedAt)||route.current.startedAt:route.current.startedAt
   };
   store(next);
  };
 
+ const attachNativeListener=()=>{
+  try{nativeUnsub.current?.();}catch{}
+  nativeUnsub.current=window.MileVaultNative.onGps?.((event,trip)=>{
+   if(!usingNative.current)return;
+   if(event==='update'||event==='started'||event==='restored'||event==='resumed'){
+    // Late updates must not reopen a paused session.
+    if(route.current.status==='paused'&&event==='update')return;
+    applyNativeTrip(trip,event==='resumed'?'recording':undefined);
+   }
+   if(event==='paused')applyNativeTrip(trip,'paused');
+   if(event==='auth'&&trip?.status==='denied')setError('Location permission denied in iPhone Settings.');
+   if(event==='error')setError(trip?.message||'Native GPS error');
+  });
+ };
+
+ const nativeReadyMessage=trip=>trip?.backgroundCapable
+  ?'Recording with background GPS. Lock or switch apps — trip keeps logging on this iPhone.'
+  :'Recording with native GPS. Grant Always location in iPhone Settings for lock-screen / background driving.';
+
  const startWeb=()=>{
+  usingNative.current=false;
   if(!navigator.geolocation){setError('Location is unavailable. Use manual logging.');store({...route.current,status:'denied'});return}
   active.current=true;const token=++generation.current;
   setError('Waiting for an accurate GPS fix…');
@@ -113,50 +149,69 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  const startNative=async()=>{
   try{
    const trip=await window.MileVaultNative.startGpsTrip();
-   applyNativeTrip(trip);
-   setError('Recording with background GPS. Lock or switch apps — trip keeps logging on this iPhone.');
+   usingNative.current=true;
+   applyNativeTrip(trip,'recording');
+   setError(nativeReadyMessage(trip));
    setBgBlocked(false);
-   nativeUnsub.current=window.MileVaultNative.onGps?.((event,trip)=>{
-    if(event==='update'||event==='started'||event==='restored'||event==='resumed')applyNativeTrip(trip);
-    if(event==='auth'&&trip?.status==='denied')setError('Location permission denied in iPhone Settings.');
-    if(event==='error')setError(trip?.message||'Native GPS error');
-   });
+   attachNativeListener();
   }catch(e){
+   usingNative.current=false;
    setError((e?.message||'Native GPS failed')+' Falling back to Safari GPS (foreground only).');
    startWeb();
   }
  };
 
- const start=()=>native?startNative():startWeb();
+ const start=()=>canNative?startNative():startWeb();
 
  useEffect(()=>{
   store(route.current);
-  if(!initialRoute&&!storageFailed.current)start();
+  let cancelled=false;
+  (async()=>{
+   if(canNative){
+    try{
+     const trip=await window.MileVaultNative.restoreGpsTrip?.();
+     if(cancelled)return;
+     if(trip?.id){
+      usingNative.current=true;
+      applyNativeTrip(trip,trip.paused?'paused':'recording');
+      attachNativeListener();
+      setError(trip.paused
+       ?'Native trip restored (paused). Resume when ready.'
+       :nativeReadyMessage(trip));
+      setBgBlocked(false);
+      return;
+     }
+    }catch{/* fall through to a fresh start */}
+   }
+   if(!cancelled&&!initialRoute&&!storageFailed.current)start();
+  })();
   const t=setInterval(()=>{
    const time=Date.now();setNow(time);
-   if(!native&&active.current&&route.current.status==='recording'&&time-route.current.lastSeen>MAX_GAP_MS){
+   if(!usingNative.current&&active.current&&route.current.status==='recording'&&time-route.current.lastSeen>MAX_GAP_MS){
     store(disconnect(route.current));setError('GPS update interrupted. No gap mileage will be added.');
    }
   },1000);
   const vis=()=>{
-   if(document.hidden&&active.current&&!native){
+   if(document.hidden&&active.current&&!usingNative.current){
     store(disconnect(route.current,'background'));
     setBgBlocked(true);
     setError('Safari paused GPS because MileVault left the screen. Open the app again to continue — background driving needs the native iPhone app.');
     releaseWake();
-   }else if(!document.hidden&&!native&&route.current.status!=='denied'){
-    requestWake();
+   }else if(!document.hidden&&!usingNative.current){
+    setBgBlocked(false);
+    if(route.current.status==='recording'||(active.current&&route.current.status==='interrupted'))requestWake();
    }
   };
   document.addEventListener('visibilitychange',vis);
   return()=>{
+   cancelled=true;
    stopWatch();clearInterval(t);document.removeEventListener('visibilitychange',vis);releaseWake();
    try{nativeUnsub.current?.();}catch{}
   };
  },[]);
 
  const toggle=async()=>{
-  if(native){
+  if(usingNative.current){
    if(view.status==='recording'){await window.MileVaultNative.pauseGpsTrip?.();store(pauseRoute(route.current));setError('Paused. Movement while paused is excluded.');}
    else{await window.MileVaultNative.resumeGpsTrip?.();store(resumeRoute(route.current));setError('Background GPS resumed.');}
    return;
@@ -166,11 +221,12 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
  };
 
  const review=async()=>{
-  if(native){
+  if(usingNative.current){
    try{
     const trip=await window.MileVaultNative.stopGpsTrip();
-    applyNativeTrip(trip);
-    const next={...route.current,status:'review',endedAt:Date.now(),meters:Number(trip.meters)||route.current.meters,gaps:Number(trip.gaps)||route.current.gaps};
+    usingNative.current=false;
+    applyNativeTrip(trip,'review');
+    const next={...route.current,status:'review',endedAt:Date.now(),meters:Number(trip.meters)||route.current.meters,gaps:Number(trip.gaps)||route.current.gaps,breakPending:false,breakReason:null};
     store(next);releaseWake();onTripEnd(reviewData(next,next.endedAt));return;
    }catch(e){setError(e.message||'Could not stop native GPS');return;}
   }
@@ -179,12 +235,13 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
 
  const cancel=async()=>{
   if(!confirm('Discard this unsaved recording?'))return;
-  if(native){try{await window.MileVaultNative.stopGpsTrip();}catch{}}
+  if(usingNative.current){try{await window.MileVaultNative.stopGpsTrip();}catch{}usingNative.current=false;}
   stopWatch();releaseWake();clearRoute();onCancel();
  };
 
  const seg=view.segments.map(s=>s.map(p=>[p.lat,p.lon]));const sec=routeDuration(view,now);
  const miles=view.meters/1609.344;
+ const nativeActive=usingNative.current;
  return <section className="workflow gps-workflow">
   <div className="workflow-header">
    <button onClick={cancel} className="quiet">Cancel</button>
@@ -195,9 +252,9 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
    <div className="gps-metric">
     <span>Recorded distance</span>
     <strong>{miles.toFixed(1)} <small>mi</small></strong>
-    <span>{Math.floor(sec/60)}m {String(sec%60).padStart(2,'0')}s elapsed{native?' · background OK':''}</span>
+    <span>{Math.floor(sec/60)}m {String(sec%60).padStart(2,'0')}s elapsed{nativeActive?' · native GPS':''}</span>
    </div>
-   <RouteTrace segments={seg} miles={miles}/>
+   <RouteTrace segments={seg} miles={miles} live={view.status!=='review'}/>
    {bgBlocked&&<div role="alert" className="gps-notice warning"><strong>Tracking stopped in the background.</strong> Safari/web apps cannot keep GPS alive when minimized. Use End &amp; review for what was captured, or install the native iPhone build for lock-screen driving.</div>}
    <div role="status" className={'gps-notice '+(view.status==='recording'&&!view.gaps&&!bgBlocked?'':'warning')}>{error}</div>
    <div className="gps-stats">
@@ -205,7 +262,7 @@ export function TrackingScreen({onTripEnd,onCancel,initialRoute}){
     <div><strong>{view.gaps+(view.breakPending&&view.breakReason!=='pause'?1:0)}</strong><span>Signal gaps</span></div>
     <div><strong>{view.segments.at(-1)?.at(-1)?.accuracy?.toFixed(0)??'–'} m</strong><span>Last accuracy</span></div>
    </div>
-   <p className="fineprint">{native
+   <p className="fineprint">{nativeActive
     ?'Native CoreLocation is active. Miles still use the same gap filter; review before saving. Location stays on this iPhone.'
     :'This browser build shows an on-device route trace only (no street map upload). Background tracking requires the MileVault iPhone app with Always location access — not available in Safari alone.'}</p>
   </div>
@@ -225,5 +282,5 @@ export function TripEndScreen({tripData,onSave,onDiscard}){
  const adjusted=Math.abs(Number(form.miles)-tripData.distance)>.001;
  useEffect(()=>{if(err)errRef.current?.scrollIntoView({block:'nearest',behavior:'smooth'});},[err]);
  const save=()=>{if(!form.from.trim()||!form.to.trim()||!form.purpose.trim()||!Number.isFinite(Number(form.miles))||Number(form.miles)<=0){setErr('Enter locations, purpose and positive mileage.');return}if(adjusted&&!form.adjustmentReason.trim()){setErr('Explain the mileage adjustment.');return}onSave({...form,routeSessionId:tripData.id,miles:adjusted?Number(form.miles):tripData.distance,recordedMeters:tripData.recordedMeters,routeSegments:tripData.segments,coords:tripData.coords,duration:tripData.seconds,tracked:true,gpsGaps:tripData.gaps,routeSamples:tripData.routeSamples});};
- return <section className="workflow"><header className="workflow-header"><h2>Review trip</h2><button className="quiet" onClick={()=>{if(confirm('Discard this trip?'))onDiscard()}}>Discard</button></header><div className="workflow-body"><div className="gps-metric"><span>GPS recorded</span><strong>{tripData.distance.toFixed(1)} mi</strong></div><RouteTrace segments={tripData.segments} miles={tripData.distance}/>{tripData.gaps>0&&<p className="gps-notice warning">{tripData.gaps} GPS gap(s). Missing distance excluded. Review before saving.</p>}<div className="form-grid">{[['date','Date','date'],['from','Start location','text'],['to','Destination','text'],['miles','Final miles','number'],['purpose','Purpose','text']].map(([k,l,t])=><label key={k}>{l}<input type={t} value={form[k]} step={t==='number'?'any':undefined} onChange={e=>set(k,e.target.value)} required={k==='purpose'||k==='from'||k==='to'||k==='miles'}/></label>)}<label>Category<select value={form.category} onChange={e=>set('category',e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label><label>Business entity<select value={form.entity} onChange={e=>set('entity',e.target.value)}><option value="">None</option>{Object.entries(BUSINESS_INFO).map(([k,v])=><option key={k} value={k}>{v.full}</option>)}</select></label><label>Notes<textarea value={form.notes} onChange={e=>set('notes',e.target.value)}/></label>{adjusted&&<label>Adjustment reason (required)<input value={form.adjustmentReason} onChange={e=>set('adjustmentReason',e.target.value)} required aria-required="true"/></label>}</div></div><div className="workflow-footer trip-end-footer">{err&&<p ref={errRef} role="alert" className="gps-notice warning">{err}</p>}<button className="primary" onClick={save}>Save trip</button></div></section>;
+ return <section className="workflow"><header className="workflow-header"><h2>Review trip</h2><button className="quiet" onClick={()=>{if(confirm('Discard this trip?'))onDiscard()}}>Discard</button></header><div className="workflow-body"><div className="gps-metric"><span>GPS recorded</span><strong>{tripData.distance.toFixed(1)} mi</strong></div><RouteTrace segments={tripData.segments} miles={tripData.distance} live={false}/>{tripData.gaps>0&&<p className="gps-notice warning">{tripData.gaps} GPS gap(s). Missing distance excluded. Review before saving.</p>}<div className="form-grid">{[['date','Date','date'],['from','Start location','text'],['to','Destination','text'],['miles','Final miles','number'],['purpose','Purpose','text']].map(([k,l,t])=><label key={k}>{l}<input type={t} value={form[k]} step={t==='number'?'any':undefined} onChange={e=>set(k,e.target.value)} required={k==='purpose'||k==='from'||k==='to'||k==='miles'}/></label>)}<label>Category<select value={form.category} onChange={e=>set('category',e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select></label><label>Business entity<select value={form.entity} onChange={e=>set('entity',e.target.value)}><option value="">None</option>{Object.entries(BUSINESS_INFO).map(([k,v])=><option key={k} value={k}>{v.full}</option>)}</select></label><label>Notes<textarea value={form.notes} onChange={e=>set('notes',e.target.value)}/></label>{adjusted&&<label>Adjustment reason (required)<input value={form.adjustmentReason} onChange={e=>set('adjustmentReason',e.target.value)} required aria-required="true"/></label>}</div></div><div className="workflow-footer trip-end-footer">{err&&<p ref={errRef} role="alert" className="gps-notice warning">{err}</p>}<button className="primary" onClick={save}>Save trip</button></div></section>;
 }
