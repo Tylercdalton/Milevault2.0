@@ -14,9 +14,24 @@ public class MileVaultBridgePlugin: CAPPlugin, CAPBridgedPlugin {
         .init(name:"ack", returnType: CAPPluginReturnPromise),
         .init(name:"listCalendars", returnType: CAPPluginReturnPromise),
         .init(name:"calendarEvents", returnType: CAPPluginReturnPromise),
-        .init(name:"scheduleReminders", returnType: CAPPluginReturnPromise)
+        .init(name:"scheduleReminders", returnType: CAPPluginReturnPromise),
+        .init(name:"startGpsTrip", returnType: CAPPluginReturnPromise),
+        .init(name:"stopGpsTrip", returnType: CAPPluginReturnPromise),
+        .init(name:"pauseGpsTrip", returnType: CAPPluginReturnPromise),
+        .init(name:"resumeGpsTrip", returnType: CAPPluginReturnPromise),
+        .init(name:"restoreGpsTrip", returnType: CAPPluginReturnPromise)
     ]
     private let store = EKEventStore()
+    private var gpsHooked = false
+
+    public override func load() {
+        super.load()
+        guard !gpsHooked else { return }
+        gpsHooked = true
+        BackgroundTripTracker.shared.onEvent { [weak self] name, body in
+            self?.notifyListeners("gps", data: ["event": name, "trip": body])
+        }
+    }
     @objc func setRoutines(_ call: CAPPluginCall) {
         do {
             let rows = call.getArray("routines", JSObject.self) ?? []
@@ -82,5 +97,25 @@ public class MileVaultBridgePlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve()
             } catch { call.reject("Reminder scheduling failed", nil, error) }
         }
+    }
+
+    @objc func startGpsTrip(_ call: CAPPluginCall) {
+        do { call.resolve(try BackgroundTripTracker.shared.start()) }
+        catch { call.reject(error.localizedDescription, nil, error) }
+    }
+    @objc func stopGpsTrip(_ call: CAPPluginCall) {
+        call.resolve(BackgroundTripTracker.shared.stop())
+    }
+    @objc func pauseGpsTrip(_ call: CAPPluginCall) {
+        BackgroundTripTracker.shared.pause()
+        call.resolve(["ok": true])
+    }
+    @objc func resumeGpsTrip(_ call: CAPPluginCall) {
+        BackgroundTripTracker.shared.resume()
+        call.resolve(["ok": true])
+    }
+    @objc func restoreGpsTrip(_ call: CAPPluginCall) {
+        if let trip = BackgroundTripTracker.shared.restoreIfNeeded() { call.resolve(trip) }
+        else { call.resolve(["id": ""]) }
     }
 }

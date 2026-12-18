@@ -244,7 +244,16 @@ function HomeScreen({
       fontWeight: 700,
       letterSpacing: 0.2
     }
-  }, "Log Manually"))))), productivity, catEntries.length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, "Log Manually"))), /*#__PURE__*/React.createElement("p", {
+    style: {
+      margin: '10px 0 0',
+      fontSize: 11,
+      lineHeight: 1.4,
+      color: 'var(--muted, #8E8E93)'
+    }
+  }, window.MileVaultNative?.backgroundGps
+    ? 'Native GPS can keep recording when the phone locks.'
+    : 'Safari GPS needs MileVault open on screen. Background driving needs the iPhone app build.'))), productivity, catEntries.length > 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       padding: '16px 16px 0'
     }

@@ -139,10 +139,12 @@ body{background:var(--surface);display:block;overflow:hidden}
 .gps-metric{background:#007aff;color:white;padding:20px;border-radius:18px;display:flex;flex-direction:column;gap:4px}
 .gps-metric strong{font-size:clamp(36px,9vw,58px);line-height:1.15;font-variant-numeric:tabular-nums}.gps-metric small{font-size:20px}
 .gps-metric span{font-size:14px}.gps-status{font-weight:650;font-size:13px;color:var(--muted);white-space:normal}.gps-status[data-status=recording]{color:#168542}
-.route-trace{position:relative;background:repeating-linear-gradient(0deg,transparent 0 23px,var(--border) 23px 24px),repeating-linear-gradient(90deg,transparent 0 23px,var(--border) 23px 24px),var(--card);border:1px solid var(--border);border-radius:16px;min-height:180px;overflow:hidden;display:flex;align-items:center;justify-content:center;flex-direction:column}
-.route-trace svg{display:block;width:100%;height:clamp(160px,30vh,290px)}
-.route-trace>span{font-size:11px;color:var(--muted);background:var(--card);padding:5px 10px;border-radius:8px;margin:0 0 8px}
-.route-trace.empty{color:var(--muted);font-size:14px;padding:16px;text-align:center}
+.route-trace{position:relative;background:radial-gradient(circle at 30% 20%,rgba(0,122,255,.08),transparent 55%),repeating-linear-gradient(0deg,transparent 0 23px,var(--border) 23px 24px),repeating-linear-gradient(90deg,transparent 0 23px,var(--border) 23px 24px),var(--card);border:1px solid var(--border);border-radius:16px;min-height:220px;overflow:hidden;display:flex;align-items:stretch;justify-content:center;flex-direction:column}
+.route-trace svg{display:block;width:100%;height:clamp(200px,38vh,340px)}
+.route-trace-caption{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 12px 10px;font-size:12px;color:var(--muted);border-top:1px solid var(--border);background:color-mix(in srgb,var(--card) 88%,transparent)}
+.route-trace-caption strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.route-trace.empty{color:var(--muted);font-size:14px;padding:28px 18px;text-align:center;gap:8px;min-height:220px}
+.route-trace.empty strong{display:block;color:var(--ink);font-size:16px}
 .gps-notice{background:var(--card);border-radius:12px;padding:12px;font-size:14px;line-height:1.45;border:1px solid var(--border)}
 .gps-notice.warning{border-left:4px solid #ff9500}
 .gps-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
