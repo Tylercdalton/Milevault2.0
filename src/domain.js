@@ -26,4 +26,28 @@ export const normalizeTrip=t=>{
   if(!validDate(t.date)||!Number.isFinite(miles)||miles<=0||miles>1000000||!categories.includes(t.category))throw Error('Enter a valid date, category and positive mileage.');
   return {...t,id:crypto.randomUUID(),createdAt:new Date().toISOString(),miles,from:String(t.from||''),to:String(t.to||''),purpose:String(t.purpose||''),entity:String(t.entity||''),notes:String(t.notes||'')};
 };
-export const rateSummary=year=>taxRates.filter(r=>r[0].startsWith(year)).map(([a,b,business,medical])=>`${a} to ${b}: Business $${business}; Medical/eligible moving $${medical}; Charity $0.14`).join('\n')||'Rates not yet available for this year.';
+/** IRS publishes 2 or 3 decimal places — keep trailing zeros consistent. */
+export const formatRate=n=>{
+  const x=Number(n);
+  if(!Number.isFinite(x))return '—';
+  const cents=Math.round(x*1000);
+  return '$'+(cents%10===0?(cents/1000).toFixed(2):(cents/1000).toFixed(3));
+};
+const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+export const formatRateDate=iso=>{
+  const [y,m,d]=String(iso||'').split('-').map(Number);
+  if(!y||!m||!d)return String(iso||'');
+  return `${MONTHS[m-1]} ${d}`;
+};
+export const ratePeriodsForYear=year=>{
+  const y=String(year);
+  return taxRates.filter(r=>r[0].startsWith(y)).map(([start,end,business,medical])=>({
+    start,end,business,medical,charity:.14,
+    label:`${formatRateDate(start)} – ${formatRateDate(end)}, ${y}`
+  }));
+};
+export const rateSummary=year=>{
+  const periods=ratePeriodsForYear(year);
+  if(!periods.length)return 'Rates not yet available for this year.';
+  return periods.map(p=>`${p.label}: Business ${formatRate(p.business)}/mi · Medical/Moving ${formatRate(p.medical)}/mi · Charity ${formatRate(p.charity)}/mi`).join('\n');
+};

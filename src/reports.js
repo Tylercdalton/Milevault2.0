@@ -1,10 +1,97 @@
 import { useState, businessOf, BUSINESS_INFO, CAT_COLORS, fmt$, CatPill, Icon, shortAddr, TripRow, fmtMi, fmtDate } from './shared.js';
-import { deduction, rateSummary, IRS_RATES, rateFor } from './domain.js';
+import { deduction, rateSummary, rateFor, ratePeriodsForYear, formatRate } from './domain.js';
 import React from "react";
 import {ExportPanel} from "./exportPanel.jsx";
 import { exportCsv } from './importCsv.js';
 
 const html = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function IrsRatesByPeriod({ year }) {
+  const periods = ratePeriodsForYear(year);
+  const header = /*#__PURE__*/React.createElement("div", {
+    style: {
+      padding: '12px 16px',
+      borderBottom: '0.5px solid var(--border, #F0F0F5)',
+      fontSize: 11,
+      fontWeight: 700,
+      color: 'var(--muted, #8E8E93)',
+      textTransform: 'uppercase',
+      letterSpacing: 0.5
+    }
+  }, "IRS rates by period");
+  const body = !periods.length
+    ? /*#__PURE__*/React.createElement("div", {
+        style: {
+          padding: '14px 16px',
+          fontSize: 13,
+          color: 'var(--muted, #8E8E93)',
+          lineHeight: 1.45
+        }
+      }, "Rates not yet available for ", year, ".")
+    : periods.map((period, index) => {
+        const lines = [
+          ['Business', period.business, CAT_COLORS.Business.bg],
+          ['Medical / Moving', period.medical, CAT_COLORS.Medical.bg],
+          ['Charity', period.charity, CAT_COLORS.Charity.bg]
+        ].map(([label, rate, color]) => /*#__PURE__*/React.createElement("div", {
+          key: label,
+          style: {
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'baseline',
+            gap: 12,
+            padding: '6px 0'
+          }
+        }, /*#__PURE__*/React.createElement("span", {
+          style: {
+            fontSize: 13,
+            fontWeight: 600,
+            color
+          }
+        }, label), /*#__PURE__*/React.createElement("span", {
+          style: {
+            fontSize: 15,
+            fontWeight: 700,
+            color: 'var(--ink, #1a1a1a)',
+            fontVariantNumeric: 'tabular-nums',
+            letterSpacing: -0.2,
+            whiteSpace: 'nowrap'
+          }
+        }, formatRate(rate), /*#__PURE__*/React.createElement("span", {
+          style: {
+            fontSize: 12,
+            fontWeight: 600,
+            color: 'var(--muted, #8E8E93)',
+            marginLeft: 4
+          }
+        }, "/mi"))));
+        return /*#__PURE__*/React.createElement("div", {
+          key: period.start,
+          style: {
+            padding: '14px 16px',
+            borderBottom: index < periods.length - 1 ? '0.5px solid var(--border, #F0F0F5)' : 'none'
+          }
+        }, /*#__PURE__*/React.createElement("div", {
+          style: {
+            fontSize: 13,
+            fontWeight: 700,
+            color: 'var(--ink, #1a1a1a)',
+            marginBottom: 4,
+            letterSpacing: -0.2
+          }
+        }, period.label), lines);
+      });
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      background: 'var(--card, white)',
+      borderRadius: 14,
+      overflow: 'hidden',
+      boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
+      marginBottom: 12
+    }
+  }, header, body);
+}
+
 function ReportsScreen({
   trips,
   accent,
@@ -318,43 +405,9 @@ function ReportsScreen({
         marginTop: 4
       }
     }, pct.toFixed(0), "% of total miles", isBusiness ? ' · Tap to drill into businesses' : ''));
-  }), /*#__PURE__*/React.createElement("div", {
-    style: {
-      background: 'var(--card, white)',
-      borderRadius: 14,
-      overflow: 'hidden',
-      boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
-      marginBottom: 12
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      padding: '12px 16px',
-      borderBottom: '0.5px solid #F0F0F5',
-      fontSize: 11,
-      fontWeight: 700,
-      color: 'var(--muted, #8E8E93)',
-      textTransform: 'uppercase',
-      letterSpacing: 0.5
-    }
-  }, "IRS rates by period"), React.createElement("div", {style:{padding:12,whiteSpace:"pre-line"}}, rateSummary(year)), Object.entries(IRS_RATES).filter(()=>false).map(([cat, rate]) => /*#__PURE__*/React.createElement("div", {
-    key: cat,
-    style: {
-      padding: '10px 16px',
-      borderBottom: '0.5px solid #F0F0F5',
-      display: 'flex',
-      justifyContent: 'space-between',
-      alignItems: 'center'
-    }
-  }, /*#__PURE__*/React.createElement(CatPill, {
-    cat: cat,
-    small: true
-  }), /*#__PURE__*/React.createElement("span", {
-    style: {
-      fontSize: 13,
-      fontWeight: 600,
-      color: rate > 0 ? '#34C759' : '#8E8E93'
-    }
-  }, rate > 0 ? `$${rate}/mile` : 'No deduction'))))), tab === 'summary' && drill && drill.category === 'Business' && !drill.business && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement(IrsRatesByPeriod, {
+    year
+  }), tab === 'summary' && drill && drill.category === 'Business' && !drill.business && /*#__PURE__*/React.createElement("div", {
     style: {
       padding: '12px 16px 0'
     },
@@ -1135,6 +1188,6 @@ function ReportsScreen({
       fontSize: 9,
       color: 'var(--muted, #8E8E93)'
     }
-  }, "Print / share")))));
+  }, "Print / share"))))));
 }
 export { ReportsScreen };
