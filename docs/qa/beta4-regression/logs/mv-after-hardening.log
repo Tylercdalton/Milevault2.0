@@ -1,0 +1,25 @@
+LAYOUT 320 Home {'body': False, 'offenders': []}
+LAYOUT 320 Trips {'body': False, 'offenders': []}
+LAYOUT 320 Reports {'body': False, 'offenders': []}
+LAYOUT 320 More {'body': False, 'offenders': []}
+LAYOUT 375 Home {'body': False, 'offenders': []}
+LAYOUT 375 Trips {'body': False, 'offenders': []}
+LAYOUT 375 Reports {'body': False, 'offenders': []}
+LAYOUT 375 More {'body': False, 'offenders': []}
+LAYOUT 393 Home {'body': False, 'offenders': []}
+LAYOUT 393 Trips {'body': False, 'offenders': []}
+LAYOUT 393 Reports {'body': False, 'offenders': []}
+LAYOUT 393 More {'body': False, 'offenders': []}
+GPS gap, reload, review, save, denial and export passed
+LAYOUT 430 Home {'body': False, 'offenders': []}
+LAYOUT 430 Trips {'body': False, 'offenders': []}
+LAYOUT 430 Reports {'body': False, 'offenders': []}
+LAYOUT 430 More {'body': False, 'offenders': []}
+LAYOUT 768 Home {'body': False, 'offenders': []}
+LAYOUT 768 Trips {'body': False, 'offenders': []}
+LAYOUT 768 Reports {'body': False, 'offenders': []}
+LAYOUT 768 Settings {'body': False, 'offenders': []}
+LAYOUT 1440 Home {'body': False, 'offenders': []}
+LAYOUT 1440 Trips {'body': False, 'offenders': []}
+LAYOUT 1440 Reports {'body': False, 'offenders': []}
+LAYOUT 1440 Settings {'body': False, 'offenders': []}

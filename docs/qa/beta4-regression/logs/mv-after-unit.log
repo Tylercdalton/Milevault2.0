@@ -1,0 +1,43 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> milevault-pro@3.0.0-beta.3 test
+> node --test tests/*.test.js
+
+✔ backup merge preserves existing records and adds new ids (1.9789ms)
+✔ backup rejects invalid trip and wrong owner (0.588268ms)
+✔ rate changes on July 1 and historical years (0.93328ms)
+✔ expiry is fail closed (0.21173ms)
+✔ new trips use UUID and createdAt, not id (2.13751ms)
+✔ CSV handles quoted commas, notes and TSV (4.655776ms)
+✔ payroll export excludes private notes and coordinates, escapes spreadsheets (1.795704ms)
+✔ PDF bytes valid xref and multi-page, no private notes (6.171085ms)
+✔ turn-by-turn trace sums actual legs without shortcut (2.821113ms)
+✔ missing 90 seconds cannot count or draw a beeline (0.254525ms)
+✔ weak fixes/jumps create new segment, cannot join (0.360095ms)
+✔ jitter stationary, duplicate and out of order ignored (1.104198ms)
+✔ pause does not count movement or signal gap (0.3775ms)
+✔ checkpoint recovers interrupted session and preserves distance (0.66785ms)
+✔ invalid coordinates, stale timestamps, NaN and future rejected (0.351401ms)
+✔ parses Stride-style Distance with mi and Job Category (5.715787ms)
+✔ parseMilesCell strips units and converts km (0.309618ms)
+✔ mapImportCategory covers Stride jobs (0.332793ms)
+✔ normalizeImportDate accepts US and ISO (0.25818ms)
+✔ Claude markdown fence CSV still parses (0.788381ms)
+✔ invalid or monetary distances are never silently converted into miles (0.914542ms)
+✔ unclassified Stride mileage defaults to non-deductible Personal (0.572325ms)
+✔ duplicate warnings cover single and batch approvals without conflating different distances (0.461898ms)
+✔ first Wednesday and last Wednesday across months (2.234536ms)
+✔ prompt after reminder, skip logged legs, dismiss only occurrence (0.921032ms)
+✔ round trip draft editable and no GPS fabrication (1.525395ms)
+✔ calendar remote excluded, ambiguous flagged, matching destination excluded (8.251599ms)
+✔ ICS only imports supported past/future events; recurrence skipped explicitly (0.789503ms)
+✔ local parsing and merge preserve local choices (0.707629ms)
+✔ beta auth rejects wrong code and admin secrets; accepts valid login (270.440065ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 30
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 459.745626

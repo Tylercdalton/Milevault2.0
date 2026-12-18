@@ -16,14 +16,22 @@ export function normalizeImportDate(v){
   return null;
 }
 
-/** Strip units like "12.3 mi" / "$8.24" noise from mileage cells (Stride exports). */
+/** Match numeric mileage, optional grouped thousands and recognized distance units. */
 export function parseMilesCell(v){
-  if(v==null||v==='')return NaN;
-  const s=String(v).trim().toLowerCase();
-  const n=Number(s.replace(/[^0-9.\-]/g,''));
+  const s=String(v??'').trim().toLowerCase();
+  const match=s.match(/^(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|-?\.\d+)\s*(mi|miles?|km|kilometers?|kilometres?)?$/);
+  if(!match)return NaN;
+  const n=Number(match[1].replace(/,/g,''));
   if(!Number.isFinite(n))return NaN;
-  if(/\bkm\b/.test(s)||s.includes('kilometer'))return +(n*0.621371).toFixed(2);
-  return +n.toFixed(2);
+  return match[2]?.startsWith('k')?+(n*0.621371).toFixed(2):+n.toFixed(2);
+}
+
+/** Potential duplicate only; the user can approve legitimate repeated drives. */
+export function countImportDuplicates(forms,existing){
+  const signature=t=>JSON.stringify([t.date,...[t.from,t.to,t.category,t.entity].map(v=>String(v??'').trim().toLowerCase()),Number(t.miles).toFixed(2)]);
+  const seen=new Set(existing.map(signature));let count=0;
+  for(const form of forms){const key=signature(form);if(seen.has(key))count++;seen.add(key);}
+  return count;
 }
 
 /** Map Stride job names and free-text into MileVault categories. */
@@ -56,7 +64,7 @@ export function parseTrips(text){
   const record=get('record type','tracking type');
   const notes=get('notes','note','comment');
   let category=mapImportCategory(raw);
-  if(!category&&!raw)category=looksStride?'Business':'Personal';
+  if(!category&&!raw)category='Personal'; // Never assume an unclassified trip is deductible.
   let from=get('from','start','origin','start location','start address');
   let to=get('to','end','destination','end location','end address','dest');
   // Stride mileage CSV usually has no addresses — keep miles + job, placeholders for From/To

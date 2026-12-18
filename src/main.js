@@ -11,6 +11,7 @@ import { HomeScreen } from './home.js';
 import { TripsScreen } from './trips.js';
 import { AddTripScreen } from './manual.js';
 import { ImportScreen } from './import.js';
+import {countImportDuplicates} from './importCsv.js';
 import { ReportsScreen } from './reports.js';
 import { BenefitsScreen } from './benefits.js';
 import { SettingsScreen } from './settings.js';
@@ -199,7 +200,7 @@ function App() {
     const raw=Array.isArray(input)?input:[input];
     const forms=raw.filter(f=>!f.productivityDraftId||uniqueDraftForms([f],[...trips,...archive.map(a=>a.trip)]).length);
     if(!forms.length){for(const f of raw)if(f.productivityDraftId)window.MileVaultNative?.ack?.(f.productivityDraftId)?.catch(console.warn);return true;}
-    if(Array.isArray(input)){const signature=t=>JSON.stringify([t.date,String(t.from||'').trim().toLowerCase(),String(t.to||'').trim().toLowerCase(),t.category,t.entity||'']);const seen=new Set(trips.map(signature));let duplicates=0;for(const f of forms){const k=signature(f);if(seen.has(k))duplicates++;seen.add(k);}if(duplicates&&!confirm(duplicates+' possible duplicate trip(s). Save anyway?'))return false;}
+    if(Array.isArray(input)){const duplicates=countImportDuplicates(forms,[...trips,...archive.map(a=>a.trip)]);if(duplicates&&!confirm(duplicates+' possible duplicate trip(s), including archived trips. Save anyway?'))return false;}
     if(currentPlan(plan,trialEndsAt,proUntil)==='free' && forms.length>remainingFree){setShowPaywall(true);return false;}
     try {
       const dup=forms.some(f=>f.routeSessionId&&trips.some(t=>t.routeSessionId===f.routeSessionId));if(dup)return true;const next=forms.map(normalizeTrip);
