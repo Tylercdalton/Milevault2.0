@@ -1,4 +1,4 @@
-import { deduction } from './domain.js';
+import { deduction, formatRate } from './domain.js';
 import React from "react";
 import { Icon, fmt$, fmtMi, CAT_COLORS, SwipeableRow, TripRow } from './shared.js';
 
@@ -468,8 +468,9 @@ function HomeScreen({
     style: {
       fontSize: 11,
       color: 'var(--muted, #8E8E93)',
-      marginTop: 2
+      marginTop: 2,
+      lineHeight: 1.4
     }
-  }, "Jan-Jun $0.725 business / Jul-Dec $0.76 business")))));
+  }, "Jan–Jun ", formatRate(0.725), "/mi · Jul–Dec ", formatRate(0.76), "/mi business")))));
 }
 export { HomeScreen };
