@@ -69,14 +69,21 @@ function App() {
   // Stamp the grant once; never renew after it expires.
   useEffect(() => {
     if (!user?.preview) return;
-    if (currentPlan(plan, trialEndsAt, proUntil) !== 'free') return;
     const stamped = Number(localStorage.getItem('mv_preview_pro_until') || 0);
+    const active = currentPlan(plan, trialEndsAt, proUntil);
+    // Already Pro/trial: ensure the stamp exists so expiry cannot be mistaken for "never granted".
+    if (active !== 'free') {
+      if (!stamped && Number(proUntil) > Date.now()) {
+        localStorage.setItem('mv_preview_pro_until', String(proUntil));
+      }
+      return;
+    }
     if (stamped > Date.now()) {
       setPlan('pro');
       setProUntil(stamped);
       return;
     }
-    if (stamped > 0) return;
+    if (stamped > 0) return; // expired — stay free
     const until = Date.now() + 90 * 86400000;
     localStorage.setItem('mv_preview_pro_until', String(until));
     setPlan('pro');
@@ -498,7 +505,7 @@ function App() {
   const navItems=[['home','Home'],['trips','Trips'],['reports','Reports'],['productivity','Routines'],['benefits','Benefits'],['settings','Settings']];
   return React.createElement(PrefsContext.Provider,{value:{prefs,setPrefs}},React.createElement('div',{className:'vault-shell'},
     !isMobile&&React.createElement('aside',{className:'desktop-nav'},React.createElement('h1',null,'MileVault'),React.createElement('button',{className:'primary',onClick:()=>handleTab('add'),disabled:['tracking','tripEnd'].includes(screen)},'+ Log a trip'),navItems.map(([id,label])=>React.createElement('button',{key:id,className:screen===id?'selected':'',onClick:()=>id==='productivity'?openProductivity():handleTab(id),disabled:['tracking','tripEnd'].includes(screen)},label)),React.createElement('small',null,'Local vault · this device')),
-    React.createElement('main',{className:'vault-main'},!['tracking','tripEnd','admin','developer','backup','import','productivity'].includes(screen)&&React.createElement('header',{className:'vault-heading'},React.createElement('h1',null,screen==='home'?'MileVault':SCREEN_TITLES[screen]||'MileVault')),React.createElement('div',{className:'vault-content'},appInner),isMobile&&React.createElement(IOSInstallPrompt,null))));
+    React.createElement('main',{className:'vault-main'},!['tracking','tripEnd','admin','developer','backup','import','productivity'].includes(screen)&&React.createElement('header',{className:'vault-heading'},React.createElement('h1',null,screen==='home'?'MileVault':SCREEN_TITLES[screen]||'MileVault')),React.createElement('div',{className:'vault-content'},appInner),React.createElement(IOSInstallPrompt,null))));
 
 }
 

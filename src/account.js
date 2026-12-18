@@ -81,9 +81,12 @@ function RegistrationScreen({
         ];
         localStorage.setItem('mv_trips',JSON.stringify(sample));
       }
-      const until=Date.now()+90*86400000;
-      localStorage.setItem('mv_preview_pro_until',String(until));
-      localStorage.setItem('mv_state',JSON.stringify({screen:'home',plan:'pro',trialEndsAt:null,bonusMonths:0,proUntil:until}));
+      const stamped=Number(localStorage.getItem('mv_preview_pro_until')||0);
+      const until=stamped>Date.now()?stamped:stamped>0?stamped:Date.now()+90*86400000;
+      // Keep an expired stamp so Preview cannot renew Pro forever by signing out/in.
+      if(!(stamped>0)) localStorage.setItem('mv_preview_pro_until',String(until));
+      const plan=until>Date.now()?'pro':'free';
+      localStorage.setItem('mv_state',JSON.stringify({screen:'home',plan,trialEndsAt:null,bonusMonths:0,proUntil:until>Date.now()?until:null}));
     }catch{}
     saveUser(guest);
     onComplete();

@@ -449,7 +449,8 @@ function IOSInstallPrompt({ onClose } = {}) {
       position: 'absolute',
       left: 0,
       right: 0,
-      bottom: 'calc(70px + env(safe-area-inset-bottom, 0px))',
+      // Tab bar is 70px inside .vault-shell, which already applies safe-area padding.
+      bottom: 70,
       zIndex: 150,
       padding: '0 12px 10px',
       background: 'transparent',

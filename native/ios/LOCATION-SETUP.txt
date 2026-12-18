@@ -1,0 +1,13 @@
+MileVault native background GPS setup (Xcode / Capacitor)
+
+1. Add BackgroundTripTracker.swift + updated MileVaultBridgePlugin.swift to the App target.
+2. Info.plist usage strings (edit copy as needed):
+   NSLocationWhenInUseUsageDescription = MileVault records your driving path on this iPhone to calculate mileage. Location stays on device.
+   NSLocationAlwaysAndWhenInUseUsageDescription = MileVault needs Always location so trips keep recording when the screen locks or you switch apps. Location stays on this iPhone; trips are not uploaded for tracking.
+3. Signing & Capabilities → Background Modes → Location updates.
+4. UIBackgroundModes include "location".
+5. Register plugin in CAPBridgeViewController; import native/bridge.js before App mounts.
+6. Request Always authorization after explaining why; When In Use alone cannot keep GPS alive minimized.
+7. Test on a physical iPhone: start trip, lock screen, switch apps, unlock, End & review. Do not rely on Simulator for driving accuracy.
+
+Web/Safari builds remain foreground-only by Apple policy.
