@@ -81,7 +81,9 @@ function RegistrationScreen({
         ];
         localStorage.setItem('mv_trips',JSON.stringify(sample));
       }
-      localStorage.setItem('mv_state',JSON.stringify({screen:'home',plan:'pro',trialEndsAt:null,bonusMonths:0,proUntil:Date.now()+90*86400000}));
+      const until=Date.now()+90*86400000;
+      localStorage.setItem('mv_preview_pro_until',String(until));
+      localStorage.setItem('mv_state',JSON.stringify({screen:'home',plan:'pro',trialEndsAt:null,bonusMonths:0,proUntil:until}));
     }catch{}
     saveUser(guest);
     onComplete();

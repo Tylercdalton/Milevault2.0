@@ -991,15 +991,17 @@ function TabBar({
       bottom: 0,
       left: 0,
       right: 0,
-      height: 70,
+      minHeight: 70,
+      height: 'calc(70px + env(safe-area-inset-bottom, 0px))',
       background: 'var(--card, white)',
       backdropFilter: 'blur(20px)',
       WebkitBackdropFilter: 'blur(20px)',
-      borderTop: '0.5px solid rgba(0,0,0,0.1)',
+      borderTop: '0.5px solid var(--border, rgba(0,0,0,0.1))',
       display: 'flex',
       alignItems: 'flex-start',
       paddingTop: 10,
-      paddingBottom: 20,
+      paddingBottom: 'max(12px, env(safe-area-inset-bottom, 0px))',
+      boxSizing: 'border-box',
       zIndex: 100
     }
   }, tabs.map(tab => /*#__PURE__*/React.createElement("button", {

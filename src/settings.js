@@ -1,6 +1,7 @@
 import React from "react";
 import { PrefsContext, useState, Icon, BUSINESS_INFO } from './shared.js';
 import { rateSummary } from './domain.js';
+import { openInstallHelp, isIosDevice, isInstalledApp } from './ios.js';
 
 function SettingsScreen({
   accent,
@@ -365,7 +366,17 @@ function SettingsScreen({
       textTransform: 'uppercase',
       letterSpacing: 0.5
     }
-  }, "Account"), React.createElement("button",{className:"quiet",onClick:onShowBackup},"Backup & transfer"), React.createElement("button",{onClick:onShowArchive,style:{width:"100%",textAlign:"left",background:"none",border:0,color:"var(--ink)"}},React.createElement(Row,{label:"Archive",detail:archiveCount+" deleted trips",icon:"archive",iconBg:accent})), React.createElement("div",{style:{padding:"12px 16px",color:"var(--ink)",borderBottom:"1px solid var(--border)"}},React.createElement("label",{htmlFor:"default-entity"},"Default business"),React.createElement("select",{id:"default-entity",value:prefs.defaultBusiness,onChange:e=>setPref("defaultBusiness",e.target.value),style:{width:"100%",marginTop:6,padding:8,borderRadius:8}},React.createElement("option",{value:""},"None"),Object.keys(BUSINESS_INFO).map(k=>React.createElement("option",{key:k,value:k},k)))), /*#__PURE__*/React.createElement("div", {
+  }, "Account"), isIosDevice() && !isInstalledApp() && /*#__PURE__*/React.createElement("div", {
+    onClick: openInstallHelp,
+    style: {
+      cursor: 'pointer'
+    }
+  }, /*#__PURE__*/React.createElement(Row, {
+    label: "Add to Home Screen",
+    detail: "Install MileVault from Safari Share",
+    icon: "download",
+    iconBg: "#007AFF"
+  })), React.createElement("button",{className:"quiet",onClick:onShowBackup},"Backup & transfer"), React.createElement("button",{onClick:onShowArchive,style:{width:"100%",textAlign:"left",background:"none",border:0,color:"var(--ink)"}},React.createElement(Row,{label:"Archive",detail:archiveCount+" deleted trips",icon:"archive",iconBg:accent})), React.createElement("div",{style:{padding:"12px 16px",color:"var(--ink)",borderBottom:"1px solid var(--border)"}},React.createElement("label",{htmlFor:"default-entity"},"Default business"),React.createElement("select",{id:"default-entity",value:prefs.defaultBusiness,onChange:e=>setPref("defaultBusiness",e.target.value),style:{width:"100%",marginTop:6,padding:8,borderRadius:8}},React.createElement("option",{value:""},"None"),Object.keys(BUSINESS_INFO).map(k=>React.createElement("option",{key:k,value:k},k)))), /*#__PURE__*/React.createElement("div", {
     onClick: onShowEntities,
     style: {
       cursor: 'pointer'

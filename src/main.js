@@ -65,11 +65,20 @@ function App() {
   const [trialEndsAt, setTrialEndsAt] = useState(saved.trialEndsAt || null);
   const [bonusMonths, setBonusMonths] = useState(saved.bonusMonths || 0);
   const [proUntil, setProUntil] = useState(saved.proUntil || null);
-  // Preview Guest previously wrote pro into localStorage, then React state overwrote it as free.
+  // Preview Guest wrote Pro to localStorage, but React state could miss it on first mount.
+  // Stamp the grant once; never renew after it expires.
   useEffect(() => {
     if (!user?.preview) return;
     if (currentPlan(plan, trialEndsAt, proUntil) !== 'free') return;
+    const stamped = Number(localStorage.getItem('mv_preview_pro_until') || 0);
+    if (stamped > Date.now()) {
+      setPlan('pro');
+      setProUntil(stamped);
+      return;
+    }
+    if (stamped > 0) return;
     const until = Date.now() + 90 * 86400000;
+    localStorage.setItem('mv_preview_pro_until', String(until));
     setPlan('pro');
     setProUntil(until);
   }, [user]);

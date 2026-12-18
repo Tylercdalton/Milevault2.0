@@ -354,131 +354,225 @@ function IOSList({
   }, children));
 }
 
+const INSTALL_DISMISS_KEY = 'mv_install_dismissed_at';
+const INSTALL_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+const isIosDevice = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInstalledApp = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+const installDismissedRecently = () => {
+  const raw = localStorage.getItem(INSTALL_DISMISS_KEY) || localStorage.getItem('mv_install_dismissed');
+  if (!raw) return false;
+  if (raw === '1') return true; // legacy permanent dismiss until Settings clears it
+  const at = Number(raw);
+  return Number.isFinite(at) && Date.now() - at < INSTALL_SNOOZE_MS;
+};
+const ShareGlyph = ({ size = 16, color = 'rgba(255,255,255,0.95)' }) => /*#__PURE__*/React.createElement("svg", {
+  width: size,
+  height: size,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: color,
+  strokeWidth: "2",
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  'aria-hidden': true
+}, /*#__PURE__*/React.createElement("path", {
+  d: "M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"
+}), /*#__PURE__*/React.createElement("polyline", {
+  points: "16 6 12 2 8 6"
+}), /*#__PURE__*/React.createElement("line", {
+  x1: "12",
+  y1: "2",
+  x2: "12",
+  y2: "15"
+}));
+
 // ─── iOS INSTALL PROMPT ─────────────────────────────────────────
-function IOSInstallPrompt() {
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const isStandalone = window.navigator.standalone === true;
-  const dismissed = localStorage.getItem('mv_install_dismissed');
-  const [show, setShow] = useState(isIOS && !isStandalone && !dismissed);
+function IOSInstallPrompt({ onClose } = {}) {
+  const eligible = isIosDevice() && !isInstalledApp();
+  const [forced, setForced] = useState(false);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const help = () => {
+      setForced(true);
+      setShow(true);
+    };
+    window.addEventListener('mv-install-help', help);
+    return () => window.removeEventListener('mv-install-help', help);
+  }, []);
+  useEffect(() => {
+    if (!eligible) return;
+    if (!forced && installDismissedRecently()) return;
+    const timer = setTimeout(() => setShow(true), forced ? 0 : 900);
+    return () => clearTimeout(timer);
+  }, [eligible, forced]);
   if (!show) return null;
   const dismiss = () => {
-    localStorage.setItem('mv_install_dismissed', '1');
+    localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now()));
+    localStorage.removeItem('mv_install_dismissed');
     setShow(false);
+    onClose?.();
   };
-  return /*#__PURE__*/React.createElement("div", {
+  const step = (n, children) => /*#__PURE__*/React.createElement("div", {
     style: {
-      position: 'fixed',
-      bottom: 0,
+      display: 'flex',
+      gap: 10,
+      alignItems: 'flex-start'
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      background: 'rgba(255,255,255,0.14)',
+      color: 'white',
+      fontSize: 12,
+      fontWeight: 700,
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+      marginTop: 1
+    }
+  }, n), /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: 'rgba(255,255,255,0.82)',
+      fontSize: 13,
+      lineHeight: 1.45,
+      minWidth: 0
+    }
+  }, children));
+  return /*#__PURE__*/React.createElement("div", {
+    className: "ios-install-prompt",
+    role: "dialog",
+    'aria-label': "Add MileVault to Home Screen",
+    style: {
+      position: 'absolute',
       left: 0,
       right: 0,
-      zIndex: 9999,
-      padding: '0 12px 12px',
+      bottom: 'calc(70px + env(safe-area-inset-bottom, 0px))',
+      zIndex: 150,
+      padding: '0 12px 10px',
       background: 'transparent',
       pointerEvents: 'none'
     }
   }, /*#__PURE__*/React.createElement("div", {
     style: {
-      background: 'rgba(30,30,32,0.96)',
+      background: 'rgba(28,28,30,0.96)',
       backdropFilter: 'blur(20px)',
       WebkitBackdropFilter: 'blur(20px)',
-      borderRadius: 20,
-      padding: '16px 16px 14px',
-      boxShadow: '0 8px 40px rgba(0,0,0,0.45)',
+      borderRadius: 18,
+      padding: '14px 14px 12px',
+      boxShadow: '0 10px 28px rgba(0,0,0,0.28)',
+      border: '0.5px solid rgba(255,255,255,0.08)',
       pointerEvents: 'auto',
       position: 'relative'
     }
-  }, /*#__PURE__*/React.createElement("button", {
-    onClick: dismiss,
-    style: {
-      position: 'absolute',
-      top: 10,
-      right: 12,
-      background: 'rgba(255,255,255,0.12)',
-      border: 'none',
-      borderRadius: '50%',
-      width: 24,
-      height: 24,
-      cursor: 'pointer',
-      outline: 'none',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      color: 'white',
-      fontSize: 14
-    }
-  }, "\u2715"), /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement("div", {
     style: {
       display: 'flex',
       alignItems: 'center',
       gap: 12,
-      marginBottom: 10
+      marginBottom: 12,
+      paddingRight: 28
     }
   }, /*#__PURE__*/React.createElement("img", {
-    src: "/icon-192.png",
+    src: "./apple-touch-icon.png",
+    width: 44,
+    height: 44,
     style: {
       width: 44,
       height: 44,
-      borderRadius: 10
+      borderRadius: 10,
+      flexShrink: 0
     },
-    alt: "MileVault"
-  }), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    alt: ""
+  }), /*#__PURE__*/React.createElement("div", {
+    style: {
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
     style: {
       color: 'white',
       fontSize: 15,
       fontWeight: 700,
       lineHeight: 1.2
     }
-  }, "Install MileVault Pro"), /*#__PURE__*/React.createElement("div", {
+  }, "Add MileVault to Home Screen"), /*#__PURE__*/React.createElement("div", {
     style: {
       color: 'rgba(255,255,255,0.55)',
       fontSize: 12,
-      marginTop: 2
+      marginTop: 3,
+      lineHeight: 1.35
     }
-  }, "Add to Home Screen for the full experience"))), /*#__PURE__*/React.createElement("div", {
+  }, "Opens full-screen like an app. Your trips stay on this phone."))), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    'aria-label': "Dismiss",
+    onClick: dismiss,
     style: {
+      position: 'absolute',
+      top: 10,
+      right: 10,
+      background: 'rgba(255,255,255,0.12)',
+      border: 'none',
+      borderRadius: '50%',
+      width: 28,
+      height: 28,
+      cursor: 'pointer',
+      outline: 'none',
       display: 'flex',
       alignItems: 'center',
-      gap: 8,
-      background: 'rgba(255,255,255,0.08)',
-      borderRadius: 12,
-      padding: '10px 12px'
+      justifyContent: 'center',
+      color: 'white',
+      fontSize: 15
     }
-  }, /*#__PURE__*/React.createElement("div", {
+  }, "\u2715"), /*#__PURE__*/React.createElement("div", {
     style: {
-      color: 'rgba(255,255,255,0.7)',
-      fontSize: 13,
-      lineHeight: 1.5
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 8,
+      background: 'rgba(255,255,255,0.06)',
+      borderRadius: 12,
+      padding: '12px 12px'
     }
-  }, "Tap ", /*#__PURE__*/React.createElement("span", {
+  }, step(1, /*#__PURE__*/React.createElement(React.Fragment, null, "Tap ", /*#__PURE__*/React.createElement("span", {
     style: {
       display: 'inline-flex',
       alignItems: 'center',
+      gap: 4,
       verticalAlign: 'middle',
-      margin: '0 4px'
+      margin: '0 2px',
+      color: 'white',
+      fontWeight: 700
     }
-  }, /*#__PURE__*/React.createElement("svg", {
-    width: "16",
-    height: "16",
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "rgba(255,255,255,0.9)",
-    strokeWidth: "2",
-    strokeLinecap: "round",
-    strokeLinejoin: "round"
-  }, /*#__PURE__*/React.createElement("path", {
-    d: "M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8"
-  }), /*#__PURE__*/React.createElement("polyline", {
-    points: "16 6 12 2 8 6"
-  }), /*#__PURE__*/React.createElement("line", {
-    x1: "12",
-    y1: "2",
-    x2: "12",
-    y2: "15"
-  }))), " then ", /*#__PURE__*/React.createElement("b", {
+  }, /*#__PURE__*/React.createElement(ShareGlyph, null), " Share"), " in Safari")), step(2, /*#__PURE__*/React.createElement(React.Fragment, null, "Choose ", /*#__PURE__*/React.createElement("b", {
     style: {
       color: 'white'
     }
-  }, "\"Add to Home Screen\"")))));
+  }, "Add to Home Screen"), ", then ", /*#__PURE__*/React.createElement("b", {
+    style: {
+      color: 'white'
+    }
+  }, "Add")))), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: dismiss,
+    style: {
+      marginTop: 10,
+      width: '100%',
+      border: 'none',
+      background: 'transparent',
+      color: 'rgba(255,255,255,0.55)',
+      fontSize: 13,
+      fontWeight: 600,
+      padding: '6px 0 2px',
+      cursor: 'pointer'
+    }
+  }, "Not now")));
+}
+
+function openInstallHelp() {
+  localStorage.removeItem(INSTALL_DISMISS_KEY);
+  localStorage.removeItem('mv_install_dismissed');
+  window.dispatchEvent(new CustomEvent('mv-install-help'));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -767,4 +861,4 @@ function IOSKeyboard({
   }));
 }
 
-export {IOSDevice, IOSInstallPrompt};
+export {IOSDevice, IOSInstallPrompt, openInstallHelp, isIosDevice, isInstalledApp};
